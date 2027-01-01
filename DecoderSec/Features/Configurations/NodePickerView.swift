@@ -55,7 +55,6 @@ struct NodePickerView: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden)
         .background(Brand.Color.void.ignoresSafeArea())
         .navigationTitle("选择节点")
         .navigationBarTitleDisplayMode(.inline)
