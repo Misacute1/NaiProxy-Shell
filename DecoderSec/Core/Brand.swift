@@ -17,8 +17,8 @@ enum Brand {
         /// 莫奈配色强调色（按钮/选中态/图标色）。
         static var neon: SwiftUI.Color { PaletteStore.shared.palette.accent.color }
         static var neonDim: SwiftUI.Color { PaletteStore.shared.palette.accent.darkened().color }
-        static var void: SwiftUI.Color { PaletteStore.shared.palette.primary.lightened(0.78).color }
-        static var surface: SwiftUI.Color { PaletteStore.shared.palette.primary.lightened(0.72).color.opacity(0.72) }
+        static var void: SwiftUI.Color { PaletteStore.shared.palette.primary.lightened(0.66).color }
+        static var surface: SwiftUI.Color { PaletteStore.shared.palette.primary.lightened(0.55).color.opacity(0.72) }
         static var surfaceElevated: SwiftUI.Color { PaletteStore.shared.palette.primary.lightened(0.82).color.opacity(0.88) }
         static var hairline: SwiftUI.Color { PaletteStore.shared.palette.accent.color.opacity(0.35) }
         static var secondaryText: SwiftUI.Color { PaletteStore.shared.palette.accent.darkened(0.62).mixed(with: RGBColor(0.45,0.42,0.45), 0.45).color }
@@ -54,7 +54,7 @@ enum Brand {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(Brand.Color.surface.opacity(themeStore.glassOpacity))
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(paletteStore.palette.primary.color.opacity(0.16 * themeStore.glassOpacity))
+                    .fill(paletteStore.palette.primary.color.opacity(0.30 * themeStore.glassOpacity))
                 if #available(iOS 26.0, *) {
                     SwiftUI.Color.clear.glassEffect(.clear, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 }

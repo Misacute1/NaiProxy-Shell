@@ -100,8 +100,12 @@ final class PaletteStore: ObservableObject {
         if let data = try? JSONEncoder().encode(palette) { d.set(data, forKey: "decoder.palette") }
     }
 
-    /// 换壁纸后调用：自动模式下重新取色。
-    func wallpaperChanged() { if mode == .auto { refreshAuto() } }
+    /// 换壁纸后调用：回到自动取色并立即重新提取，
+    /// 不管之前卡在预设还是手动，换壁纸就变色。
+    func wallpaperChanged() {
+        mode = .auto; presetID = nil
+        refreshAuto()
+    }
 
     func restoreAuto() {
         mode = .auto; presetID = nil
@@ -132,47 +136,51 @@ final class PaletteStore: ObservableObject {
     }
 
     /// 采样壁纸像素，按色相分桶聚类，取主色/辅助色/强调色。
+    /// 显式 RGBA 上下文保证字节序，不依赖 renderer 默认格式。
     static func extract(from image: UIImage) -> Palette? {
-        let side = 48
-        let size = CGSize(width: side, height: side)
-        let renderer = UIGraphicsImageRenderer(size: size)
-        let small = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-        guard let cg = small.cgImage,
-              let data = cg.dataProvider?.data,
-              let ptr = CFDataGetBytePtr(data) else { return nil }
-        let bpp = cg.bitsPerPixel / 8
-        let bpr = cg.bytesPerRow
-        guard bpp >= 3 else { return nil }
+        let side = 64
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        guard let ctx = CGContext(
+            data: &pixels, width: side, height: side,
+            bitsPerComponent: 8, bytesPerRow: side * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ), let cg = image.cgImage else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
 
-        struct Bucket { var r = 0.0, g = 0.0, b = 0.0, w = 0.0 }
+        struct Bucket { var r = 0.0, g = 0.0, b = 0.0, w = 0.0, satW = 0.0 }
         var buckets = [Bucket](repeating: Bucket(), count: 12)
-        var gray = Bucket()
-        for y in 0..<side {
-            for x in 0..<side {
-                let off = y * bpr + x * bpp
-                let r = Double(ptr[off]) / 255, g = Double(ptr[off + 1]) / 255, b = Double(ptr[off + 2]) / 255
-                var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
-                UIColor(red: r, green: g, blue: b, alpha: 1).getHue(&h, saturation: &s, brightness: &v, alpha: &a)
-                if s < 0.12 || v < 0.08 || v > 0.98 {
-                    gray.r += r; gray.g += g; gray.b += b; gray.w += 1
-                } else {
-                    let idx = min(11, Int(h * 12))
-                    let w = 0.3 + Double(s)
-                    buckets[idx].r += r * w; buckets[idx].g += g * w; buckets[idx].b += b * w; buckets[idx].w += w
-                }
-            }
+        for i in 0..<(side * side) {
+            let off = i * 4
+            let a = Double(pixels[off + 3]) / 255
+            guard a > 0.05 else { continue }
+            let r = min(1, Double(pixels[off]) / 255 / a)
+            let g = min(1, Double(pixels[off + 1]) / 255 / a)
+            let b = min(1, Double(pixels[off + 2]) / 255 / a)
+            var h: CGFloat = 0, sat: CGFloat = 0, v: CGFloat = 0, alpha: CGFloat = 0
+            UIColor(red: r, green: g, blue: b, alpha: 1)
+                .getHue(&h, saturation: &sat, brightness: &v, alpha: &alpha)
+            guard sat >= 0.08, v >= 0.05, v <= 0.99 else { continue }
+            let idx = min(11, Int(h * 12))
+            // 饱和度平方加权：鲜艳色说了算，不被大片淡色背景淹没。
+            let w = 0.1 + Double(sat) * Double(sat) * 2
+            buckets[idx].r += r * w; buckets[idx].g += g * w; buckets[idx].b += b * w
+            buckets[idx].w += w; buckets[idx].satW += Double(sat) * w
         }
         let ranked = buckets.enumerated().filter { $0.element.w > 0 }
             .sorted { $0.element.w > $1.element.w }
         guard let top = ranked.first else { return nil }
         func avg(_ bk: Bucket) -> RGBColor { RGBColor(bk.r / bk.w, bk.g / bk.w, bk.b / bk.w) }
         let primary = avg(top.element)
-        // 辅助色：与主色色相差 >= 2 桶的次大桶，没有就用主色派生
         let second = ranked.first { abs($0.offset - top.offset) >= 2 && abs($0.offset - top.offset) <= 10 }
         let secondary = second.map { avg($0.element) } ?? primary.lightened(0.3)
-        return Palette(primary: primary.lightened(0.25),
-                       secondary: secondary.lightened(0.2),
-                       accent: primary.vivid())
+        // 强调色取平均饱和度最高的桶，按钮色跟壁纸走得更明显。
+        let vividBucket = ranked.max {
+            ($0.element.satW / $0.element.w) < ($1.element.satW / $1.element.w)
+        } ?? top
+        return Palette(primary: primary.lightened(0.15),
+                       secondary: secondary.lightened(0.1),
+                       accent: avg(vividBucket.element).vivid())
     }
 }
 

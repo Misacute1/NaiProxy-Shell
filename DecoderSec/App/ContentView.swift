@@ -205,6 +205,7 @@ private struct DashboardTabView: View {
     @EnvironmentObject private var store: ConfigurationStore
     @ObservedObject private var backgroundStore = BackgroundStore.shared
     @ObservedObject private var themeStore = ThemeStore.shared
+    @ObservedObject private var paletteStore = PaletteStore.shared
     @State private var tick = 0
 
     var body: some View {
