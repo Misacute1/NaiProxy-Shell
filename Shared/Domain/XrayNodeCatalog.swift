@@ -8,6 +8,7 @@ import Foundation
 struct XrayNode: Identifiable, Equatable {
     var tag: String
     var displayName: String
+    var address: String?
     var proto: String?
 
     var id: String { tag }
@@ -27,12 +28,16 @@ enum XrayNodeCatalog {
             let proto = (item["protocol"] as? String)?.lowercased() ?? ""
             if proto == "freedom" || proto == "blackhole" { return nil }
             let settings = item["settings"] as? [String: Any]
-            let remark = (item["remark"] as? String)
-                ?? ((settings?["vnext"] as? [[String: Any]])?.first?["address"] as? String)
+            let address = ((settings?["vnext"] as? [[String: Any]])?.first?["address"] as? String)
                 ?? ((settings?["servers"] as? [[String: Any]])?.first?["address"] as? String)
                 ?? (item["server"] as? String)
-            let name = remark.map { "\($0) (\(tag))" } ?? tag
-            return XrayNode(tag: tag, displayName: name, proto: proto.isEmpty ? nil : proto)
+            // Original subscription name first; address is only a fallback
+            // for configs imported before remarks were preserved.
+            let remark = (item["remark"] as? String)
+                ?? (item["remarks"] as? String)
+                ?? (item["name"] as? String)
+            let name = remark.flatMap { $0.isEmpty ? nil : $0 } ?? address ?? tag
+            return XrayNode(tag: tag, displayName: name, address: address, proto: proto.isEmpty ? nil : proto)
         }
     }
 }

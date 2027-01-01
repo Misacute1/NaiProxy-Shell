@@ -25,6 +25,9 @@ enum ShareLinkToXray {
             guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
             let node = try parseNode(trimmed)
             var outbound = node.outbound
+            // Keep the subscription's original node name (fragment / ps)
+            // so the node picker can show it instead of the server address.
+            outbound["remark"] = node.name
             if outbounds.isEmpty {
                 outbound["tag"] = "proxy"
             } else {

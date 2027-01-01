@@ -21,6 +21,13 @@ struct NodePickerView: View {
         XrayNodeCatalog.nodes(from: configuration.content)
     }
 
+    private func subtitle(for node: XrayNode) -> String {
+        var parts: [String] = []
+        if let proto = node.proto { parts.append(proto.uppercased()) }
+        if let address = node.address, address != node.displayName { parts.append(address) }
+        return parts.joined(separator: " · ")
+    }
+
     var body: some View {
         List {
             ForEach(nodes) { node in
@@ -32,11 +39,10 @@ struct NodePickerView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(node.displayName)
                                 .foregroundStyle(.primary)
-                            if let proto = node.proto {
-                                Text(proto.uppercased())
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                            Text(subtitle(for: node))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                         Spacer()
                         if selectedTag == node.tag {
