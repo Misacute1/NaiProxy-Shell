@@ -26,7 +26,7 @@ struct ContentView: View {
                         .tabItem { Label(Brand.shortName, systemImage: "shield.lefthalf.filled") }
 
                     SettingsView()
-                        .tabItem { Label(String(localized: "Settings"), systemImage: "slider.horizontal.3") }
+                        .tabItem { Label("设置", systemImage: "slider.horizontal.3") }
                 }
             }
 
@@ -50,7 +50,7 @@ struct ContentView: View {
                     storageBanner(storeError)
                 }
                 if deepLinks.isBusy {
-                    ProgressView(String(localized: "Handling deep link…"))
+                    ProgressView("正在处理链接…")
                         .tint(Brand.Color.neon)
                         .padding(10)
                         .background(Brand.Color.surface.opacity(0.92), in: Capsule())
@@ -68,18 +68,18 @@ struct ContentView: View {
                 set: { if !$0 { deepLinks.banner = nil } }
             )
         ) {
-            Button(String(localized: "OK"), role: .cancel) { deepLinks.banner = nil }
+            Button("好", role: .cancel) { deepLinks.banner = nil }
         } message: {
             Text(deepLinks.banner ?? "")
         }
         .alert(
-            String(localized: "Deep link error"),
+            "链接处理失败",
             isPresented: Binding(
                 get: { deepLinks.lastError != nil },
                 set: { if !$0 { deepLinks.lastError = nil } }
             )
         ) {
-            Button(String(localized: "OK"), role: .cancel) { deepLinks.lastError = nil }
+            Button("好", role: .cancel) { deepLinks.lastError = nil }
         } message: {
             Text(deepLinks.lastError ?? "")
         }
@@ -94,7 +94,7 @@ struct ContentView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text(String(localized: "Storage unavailable"))
+                Text("存储不可用")
                     .font(Brand.Font.mono(11, weight: .semibold))
                     .foregroundStyle(Brand.Color.primaryText)
                 Text(message)
@@ -146,15 +146,20 @@ private struct RunningRootView: View {
             VStack(spacing: 18) {
                 Image("BrandLogo")
                     .resizable()
-                    .scaledToFit()
+                    .scaledToFill()
                     .frame(width: 76, height: 76)
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .stroke(SwiftUI.Color.white.opacity(0.9), lineWidth: 1.5)
+                    )
                     .neonGlow(radius: 16, opacity: 0.5)
 
                 Text(Brand.displayName)
                     .font(Brand.Font.display(24))
                     .foregroundStyle(Brand.Color.primaryText)
 
-                Text(String(localized: "\(store.selectedCore.displayName) is running"))
+                Text("\(store.selectedCore.displayName) 运行中")
                     .font(Brand.Font.mono(13))
                     .foregroundStyle(Brand.Color.secondaryText)
 
@@ -182,10 +187,10 @@ private struct RunningRootView: View {
 
     private var sessionStatus: String {
         switch tunnel.status {
-        case .connected: return String(localized: "Connected").uppercased()
-        case .connecting: return String(localized: "Connecting").uppercased()
-        case .reasserting: return String(localized: "Reconnecting").uppercased()
-        default: return String(localized: "Running").uppercased()
+        case .connected: return "已连接"
+        case .connecting: return "连接中…"
+        case .reasserting: return "重连中…"
+        default: return "运行中"
         }
     }
 }

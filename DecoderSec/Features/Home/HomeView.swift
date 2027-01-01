@@ -28,47 +28,46 @@ struct HomeView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         brandHero
-                            .padding(.top, 28)
-                            .padding(.bottom, 32)
+                            .padding(.top, 12)
+                            .padding(.bottom, 18)
                             .opacity(heroAppeared ? 1 : 0)
                             .offset(y: heroAppeared ? 0 : 12)
 
                         statusLine
                             .padding(.bottom, 12)
 
-                        if tunnel.status == .connected {
-                            sessionMetrics
-                                .padding(.bottom, 24)
-                        } else {
-                            Spacer().frame(height: 12)
-                        }
+                        sessionMetrics
+                            .padding(.bottom, 16)
 
                         if store.active == nil {
                             emptyConfigCTA
-                                .padding(.bottom, 28)
+                                .padding(.bottom, 16)
                         } else {
                             connectControl
-                                .padding(.bottom, 32)
+                                .padding(.bottom, 16)
                         }
 
                         secondaryStrip
-                            .padding(.bottom, 24)
+                            .padding(.bottom, 16)
+
+                        infoCard
+                            .padding(.bottom, 20)
                     }
                     .padding(.horizontal, 24)
                 }
             }
             .navigationBarHidden(true)
-            .alert(String(localized: "Tunnel is running"), isPresented: $coreSwitchBlocked) {
-                Button(String(localized: "OK"), role: .cancel) {}
+            .alert("隧道正在运行", isPresented: $coreSwitchBlocked) {
+                Button("好", role: .cancel) {}
             } message: {
-                Text(String(localized: "Stop the tunnel before switching cores."))
+                Text("切换内核前请先断开连接。")
             }
             .alert(
-                String(localized: "Connection failed"),
+                "连接失败",
                 isPresented: errorAlertBinding,
                 presenting: tunnel.lastError
             ) { _ in
-                Button(String(localized: "OK"), role: .cancel) { tunnel.clearLastError() }
+                Button("好", role: .cancel) { tunnel.clearLastError() }
             } message: { message in
                 Text(message)
             }
@@ -109,28 +108,21 @@ struct HomeView: View {
     private var sessionMetrics: some View {
         HStack(spacing: 16) {
             metricCell(
-                title: String(localized: "Session"),
+                title: "本次连接",
                 value: sessionDurationText
             )
             metricCell(
-                title: String(localized: "↓ Down"),
+                title: "↓ 下载",
                 value: trafficText(tunnel.tunnelTraffic.down, available: tunnel.tunnelTraffic.available)
             )
             metricCell(
-                title: String(localized: "↑ Up"),
+                title: "↑ 上传",
                 value: trafficText(tunnel.tunnelTraffic.up, available: tunnel.tunnelTraffic.available)
             )
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Brand.Color.surface.opacity(0.9))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Brand.Color.hairline, lineWidth: 1)
-        )
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .brandPanel(cornerRadius: 20)
         .onAppear { tunnel.refreshTraffic() }
     }
 
@@ -200,30 +192,36 @@ struct HomeView: View {
     }
 
     private var brandHero: some View {
-        VStack(spacing: 16) {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("代理")
+                    .font(.system(size: 44, weight: .bold, design: .rounded))
+                    .foregroundStyle(Brand.Color.primaryText)
+                Text(Brand.displayName)
+                    .font(Brand.Font.callout(15))
+                    .foregroundStyle(Brand.Color.secondaryText)
+                Text(Brand.tagline)
+                    .font(Brand.Font.mono(11))
+                    .foregroundStyle(Brand.Color.secondaryText)
+            }
+            Spacer()
             Image("BrandLogo")
                 .resizable()
                 .interpolation(.high)
-                .scaledToFit()
-                .frame(width: 108, height: 108)
+                .scaledToFill()
+                .frame(width: 76, height: 76)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(SwiftUI.Color.white.opacity(0.9), lineWidth: 1.5)
+                )
                 .neonGlow(
                     radius: tunnel.status == .connected ? 18 : 10,
                     opacity: tunnel.status == .connected ? 0.55 : 0.28
                 )
                 .accessibilityHidden(true)
-
-            VStack(spacing: 8) {
-                Text(Brand.displayName)
-                    .font(Brand.Font.display(36))
-                    .tracking(0.8)
-                    .foregroundStyle(Brand.Color.primaryText)
-
-                Text(Brand.tagline)
-                    .font(Brand.Font.mono(12))
-                    .tracking(0.5)
-                    .foregroundStyle(Brand.Color.secondaryText)
-            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var statusLine: some View {
@@ -233,24 +231,24 @@ struct HomeView: View {
                 .frame(width: 8, height: 8)
                 .neonGlow(radius: 5, opacity: tunnel.status == .connected ? 0.8 : 0.15)
 
-            Text(statusText.uppercased())
+            Text(statusText)
                 .font(Brand.Font.mono(12, weight: .semibold))
                 .tracking(1.4)
                 .foregroundStyle(Brand.Color.secondaryText)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(Capsule().fill(Brand.Color.surface.opacity(0.9)))
+        .background(Capsule().fill(SwiftUI.Color.white.opacity(0.45)))
         .overlay(Capsule().stroke(Brand.Color.hairline, lineWidth: 1))
     }
 
     private var emptyConfigCTA: some View {
         VStack(spacing: 14) {
-            Text(String(localized: "No active configuration"))
+            Text("还没有配置")
                 .font(Brand.Font.display(18))
                 .foregroundStyle(Brand.Color.primaryText)
 
-            Text(String(localized: "Import a Happ link or https subscription to connect."))
+            Text("导入订阅链接后就能连接。")
                 .font(Brand.Font.body(14))
                 .foregroundStyle(Brand.Color.secondaryText)
                 .multilineTextAlignment(.center)
@@ -258,7 +256,7 @@ struct HomeView: View {
             Button {
                 showSubscribe = true
             } label: {
-                Text(String(localized: "Add subscription"))
+                Text("添加订阅")
                     .font(Brand.Font.display(16))
                     .foregroundStyle(Brand.Color.void)
                     .frame(maxWidth: .infinity)
@@ -278,7 +276,7 @@ struct HomeView: View {
             NavigationLink {
                 ConfigurationsView()
             } label: {
-                Text(String(localized: "Browse configurations"))
+                Text("查看配置")
                     .font(Brand.Font.callout(14))
                     .foregroundStyle(Brand.Color.neon)
             }
@@ -306,7 +304,7 @@ struct HomeView: View {
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: 20, style: .continuous)
                 )
                 .neonGlow(radius: 14, opacity: isToggleDisabled ? 0.12 : 0.42)
         }
@@ -321,12 +319,18 @@ struct HomeView: View {
             NavigationLink {
                 ConfigurationsView()
             } label: {
-                HStack {
+                HStack(spacing: 14) {
+                    ZStack {
+                        Circle().fill(Brand.Color.neon.opacity(0.16))
+                        Image(systemName: "doc.text.fill")
+                            .foregroundStyle(Brand.Color.neon)
+                    }
+                    .frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(String(localized: "Configuration"))
+                        Text("当前配置")
                             .font(Brand.Font.mono(11))
                             .foregroundStyle(Brand.Color.secondaryText)
-                        Text(store.active?.name ?? String(localized: "None"))
+                        Text(store.active?.name ?? "无")
                             .font(Brand.Font.body(16))
                             .foregroundStyle(Brand.Color.primaryText)
                             .lineLimit(1)
@@ -337,7 +341,7 @@ struct HomeView: View {
                         .foregroundStyle(Brand.Color.secondaryText)
                 }
                 .padding(16)
-                .brandPanel()
+                .brandPanel(cornerRadius: 20)
             }
             .buttonStyle(.plain)
 
@@ -348,15 +352,43 @@ struct HomeView: View {
             }
 
             Toggle(isOn: $appState.useZashboardEnabled) {
-                Text(String(localized: "Dashboard"))
-                    .font(Brand.Font.body(15))
-                    .foregroundStyle(Brand.Color.primaryText)
+                HStack(spacing: 14) {
+                    ZStack {
+                        Circle().fill(Brand.Color.neon.opacity(0.16))
+                        Image(systemName: "chart.bar.fill")
+                            .foregroundStyle(Brand.Color.neon)
+                    }
+                    .frame(width: 44, height: 44)
+                    Text("仪表盘")
+                        .font(Brand.Font.body(15))
+                        .foregroundStyle(Brand.Color.primaryText)
+                }
             }
             .disabled(isToggleDisabled)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .brandPanel()
+            .brandPanel(cornerRadius: 20)
         }
+    }
+
+
+    private var infoCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(Brand.Color.neon)
+                Text("使用提示")
+                    .font(Brand.Font.callout(14))
+                    .foregroundStyle(Brand.Color.primaryText)
+            }
+            Text("点上方配置可切换节点，内核可在 sing-box 与 mihomo 间切换；连接后打开仪表盘能看实时流量。")
+                .font(Brand.Font.body(13))
+                .foregroundStyle(Brand.Color.secondaryText)
+                .lineSpacing(3)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .brandPanel(cornerRadius: 20)
     }
 
     private func coreChip(_ core: CoreType) -> some View {
@@ -390,9 +422,9 @@ struct HomeView: View {
 
     private var connectTitle: String {
         switch tunnel.status {
-        case .connected, .connecting, .reasserting: return String(localized: "Disconnect")
-        case .disconnecting: return String(localized: "Disconnecting")
-        default: return String(localized: "Connect")
+        case .connected, .connecting, .reasserting: return "断开"
+        case .disconnecting: return "断开中…"
+        default: return "连接"
         }
     }
 
@@ -413,19 +445,19 @@ struct HomeView: View {
     }
 
     private var statusText: String {
-        if !tunnel.isReady { return String(localized: "Loading") }
+        if !tunnel.isReady { return "加载中" }
         switch tunnel.status {
         case .connected:
             if !tunnel.coreRunning {
-                return String(localized: "Connected (core failed)")
+                return "已连接（内核异常）"
             }
-            return String(localized: "Connected")
-        case .connecting: return String(localized: "Connecting")
-        case .disconnecting: return String(localized: "Disconnecting")
-        case .reasserting: return String(localized: "Reconnecting")
-        case .disconnected: return String(localized: "Disconnected")
-        case .invalid: return String(localized: "Not Configured")
-        @unknown default: return String(localized: "Unknown")
+            return "已连接"
+        case .connecting: return "连接中…"
+        case .disconnecting: return "断开中…"
+        case .reasserting: return "重连中…"
+        case .disconnected: return "未连接"
+        case .invalid: return "未配置"
+        @unknown default: return "未知"
         }
     }
 

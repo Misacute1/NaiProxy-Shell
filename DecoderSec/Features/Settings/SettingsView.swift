@@ -20,8 +20,9 @@ struct SettingsView: View {
                     HStack(spacing: 14) {
                         Image("BrandLogo")
                             .resizable()
-                            .scaledToFit()
+                            .scaledToFill()
                             .frame(width: 44, height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .neonGlow(radius: 8, opacity: 0.28)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(Brand.displayName)
