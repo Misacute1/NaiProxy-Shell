@@ -28,7 +28,7 @@ struct HomeView: View {
                         .resizable()
                         .scaledToFill()
                         .ignoresSafeArea()
-                    SwiftUI.Color.white.opacity(0.28).ignoresSafeArea()
+                    Rectangle().fill(.ultraThinMaterial).opacity(0.55).ignoresSafeArea()
                 } else {
                     Brand.Color.void.ignoresSafeArea()
                     ambientBackground
@@ -42,25 +42,24 @@ struct HomeView: View {
                             .opacity(heroAppeared ? 1 : 0)
                             .offset(y: heroAppeared ? 0 : 12)
 
-                        statusLine
-                            .padding(.bottom, 12)
+                        VStack(spacing: 16) {
+                            statusLine
 
-                        sessionMetrics
-                            .padding(.bottom, 16)
+                            dashboardSection
 
-                        if store.active == nil {
-                            emptyConfigCTA
-                                .padding(.bottom, 16)
-                        } else {
-                            connectControl
-                                .padding(.bottom, 16)
+                            if store.active == nil {
+                                emptyConfigCTA
+                            } else {
+                                connectControl
+                            }
+
+                            secondaryStrip
+
+                            infoCard
                         }
-
-                        secondaryStrip
-                            .padding(.bottom, 16)
-
-                        infoCard
-                            .padding(.bottom, 20)
+                        .padding(18)
+                        .brandPanel(cornerRadius: 28)
+                        .padding(.bottom, 20)
                     }
                     .padding(.horizontal, 24)
                 }
@@ -113,6 +112,23 @@ struct HomeView: View {
     }
 
     // MARK: - Sections
+
+    private var dashboardSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "chart.bar.fill")
+                    .foregroundStyle(Brand.Color.neon)
+                Text("仪表盘")
+                    .font(Brand.Font.callout(14))
+                    .foregroundStyle(Brand.Color.primaryText)
+                Spacer()
+                Text(tunnel.status == .connected ? "已连接" : "未连接")
+                    .font(Brand.Font.mono(11, weight: .semibold))
+                    .foregroundStyle(Brand.Color.secondaryText)
+            }
+            sessionMetrics
+        }
+    }
 
     private var sessionMetrics: some View {
         HStack(spacing: 16) {
