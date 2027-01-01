@@ -15,14 +15,14 @@ enum Brand {
 
     enum Color {
         /// Neon emerald from the mark.
-        static let neon = SwiftUI.Color(red: 0.00, green: 1.00, blue: 0.416)
-        static let neonDim = SwiftUI.Color(red: 0.00, green: 0.72, blue: 0.30)
-        static let void = SwiftUI.Color.black
-        static let surface = SwiftUI.Color(red: 0.11, green: 0.11, blue: 0.118)
-        static let surfaceElevated = SwiftUI.Color(red: 0.145, green: 0.145, blue: 0.16)
-        static let hairline = SwiftUI.Color.white.opacity(0.08)
-        static let secondaryText = SwiftUI.Color.white.opacity(0.55)
-        static let primaryText = SwiftUI.Color.white.opacity(0.92)
+        static let neon = SwiftUI.Color(red: 1.00, green: 0.37, blue: 0.64)
+        static let neonDim = SwiftUI.Color(red: 0.88, green: 0.27, blue: 0.55)
+        static let void = SwiftUI.Color(red: 0.99, green: 0.97, blue: 0.98)
+        static let surface = SwiftUI.Color.white.opacity(0.55)
+        static let surfaceElevated = SwiftUI.Color.white.opacity(0.75)
+        static let hairline = SwiftUI.Color.white.opacity(0.85)
+        static let secondaryText = SwiftUI.Color(red: 0.54, green: 0.42, blue: 0.50)
+        static let primaryText = SwiftUI.Color(red: 0.20, green: 0.13, blue: 0.19)
         static let danger = SwiftUI.Color(red: 1.0, green: 0.35, blue: 0.35)
     }
 
@@ -48,8 +48,12 @@ enum Brand {
         var cornerRadius: CGFloat = 14
 
         var body: some View {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Brand.Color.surface)
+            if #available(iOS 26.0, *) {
+                Color.clear.glassEffect(.clear, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Brand.Color.surface)
+            }
         }
     }
 }
@@ -57,9 +61,23 @@ enum Brand {
 struct BrandThemeModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(.light)
             .tint(Brand.Color.neon)
-            .background(Brand.Color.void.ignoresSafeArea())
+            .background(
+                ZStack {
+                    Brand.Color.void
+                    Circle().fill(SwiftUI.Color(red: 1.0, green: 0.72, blue: 0.85).opacity(0.55))
+                        .frame(width: 340, height: 340).blur(radius: 70)
+                        .offset(x: 130, y: -300)
+                    Circle().fill(SwiftUI.Color(red: 0.79, green: 0.72, blue: 1.0).opacity(0.5))
+                        .frame(width: 320, height: 320).blur(radius: 80)
+                        .offset(x: -140, y: 260)
+                    Circle().fill(SwiftUI.Color(red: 0.68, green: 0.90, blue: 1.0).opacity(0.45))
+                        .frame(width: 240, height: 240).blur(radius: 70)
+                        .offset(x: 150, y: 180)
+                }
+                .ignoresSafeArea()
+            )
     }
 }
 

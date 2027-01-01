@@ -6,10 +6,10 @@
 import Foundation
 
 enum BrandIdentity {
-    static let displayName = "decoder sec."
-    static let shortName = "decoder"
-    static let legalName = "Decoder Sec"
-    static let tagline = "Private tunnels. Your rules."
+    static let displayName = "˚✧₊+ 𝐍𝐚𝐢 +₊✧˚"
+    static let shortName = "NaiProxy"
+    static let legalName = "NaiProxy"
+    static let tagline = "双内核 · sing-box + mihomo"
 
     /// Default IDs used at build time. After ESign remaps the bundle ID,
     /// prefer ``EVCore.Identifier/networkExtension`` which reads the embedded appex.

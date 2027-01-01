@@ -448,7 +448,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DecoderSec/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "decoder sec.";
+				INFOPLIST_KEY_CFBundleDisplayName = "˚✧₊+ 𝐍𝐚𝐢 +₊✧˚";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -486,7 +486,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DecoderSec/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "decoder sec.";
+				INFOPLIST_KEY_CFBundleDisplayName = "˚✧₊+ 𝐍𝐚𝐢 +₊✧˚";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -521,7 +521,7 @@
 				DEVELOPMENT_TEAM = C7AS5D38Q8;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DecoderSecTunnel/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "decoder sec. Tunnel";
+				INFOPLIST_KEY_CFBundleDisplayName = "NaiProxy Tunnel";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -551,7 +551,7 @@
 				DEVELOPMENT_TEAM = C7AS5D38Q8;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DecoderSecTunnel/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "decoder sec. Tunnel";
+				INFOPLIST_KEY_CFBundleDisplayName = "NaiProxy Tunnel";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
