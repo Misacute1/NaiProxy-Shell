@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **decoder sec.** are documented here.
+All notable changes to **NaiProxy** are documented here.
 
 ## [Unreleased]
 

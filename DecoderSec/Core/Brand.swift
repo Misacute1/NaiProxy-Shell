@@ -43,7 +43,7 @@ enum Brand {
         }
     }
 
-    /// Solid brand panel surface (glass hooks land when we adopt iOS 26-only chrome).
+    /// Wallpaper-sampled Monet glass surface shared by cards and controls.
     struct PanelBackground: View {
         var cornerRadius: CGFloat = 14
         @ObservedObject private var themeStore = ThemeStore.shared
@@ -52,14 +52,41 @@ enum Brand {
         var body: some View {
             ZStack {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Brand.Color.surface.opacity(themeStore.glassOpacity))
+                    .fill(.ultraThinMaterial)
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(paletteStore.palette.primary.color.opacity(0.30 * themeStore.glassOpacity))
+                    .fill(LinearGradient(
+                        colors: [
+                            paletteStore.palette.primary.color.opacity(0.28 * themeStore.glassOpacity),
+                            paletteStore.palette.secondary.color.opacity(0.14 * themeStore.glassOpacity),
+                            paletteStore.palette.accent.color.opacity(0.10 * themeStore.glassOpacity),
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ))
                 if #available(iOS 26.0, *) {
-                    SwiftUI.Color.clear.glassEffect(.clear, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    SwiftUI.Color.clear.glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 }
             }
         }
+    }
+}
+
+struct BrandGlyph: View {
+    let symbol: String
+    var size: CGFloat = 42
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.42, weight: .semibold, design: .rounded))
+            .foregroundStyle(Brand.Color.neon)
+            .frame(width: size, height: size)
+            .background {
+                Circle()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Circle().fill(Brand.Color.neon.opacity(0.12)))
+                    .overlay(Circle().strokeBorder(.white.opacity(0.58), lineWidth: 0.8))
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -98,7 +125,14 @@ extension View {
             .background(Brand.PanelBackground(cornerRadius: cornerRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(Brand.Color.hairline, lineWidth: 1)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(0.72), Brand.Color.hairline.opacity(0.38), .white.opacity(0.24)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.8
+                    )
             )
     }
 }

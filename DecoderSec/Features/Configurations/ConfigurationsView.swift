@@ -35,6 +35,8 @@ struct ConfigurationsView: View {
                 } label: {
                     row(for: config)
                 }
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
                 .swipeActions(edge: .leading, allowsFullSwipe: false) {
                     Button {
                         quickConnect(config)
@@ -74,6 +76,9 @@ struct ConfigurationsView: View {
                 }
             }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Brand.Color.void)
         .overlay {
             if store.configurationsForSelectedCore.isEmpty {
                 VStack(spacing: 10) {
@@ -173,9 +178,10 @@ struct ConfigurationsView: View {
 
     private func row(for config: Configuration) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: activeID == config.id ? "checkmark.circle.fill" : "circle")
-                .foregroundColor(activeID == config.id ? .accentColor : .secondary)
-                .font(.title3)
+            BrandGlyph(
+                symbol: activeID == config.id ? "checkmark" : (config.sourceURL == nil ? "doc.text" : "arrow.clockwise"),
+                size: 40
+            )
                 .onTapGesture {
                     activate(config)
                 }
@@ -208,6 +214,9 @@ struct ConfigurationsView: View {
             .foregroundStyle(activeID == config.id && tunnel.status.isActive ? Color.green : Color.accentColor)
             .accessibilityLabel(String(localized: "Connect"))
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .brandPanel(cornerRadius: 20)
         .contentShape(Rectangle())
     }
 

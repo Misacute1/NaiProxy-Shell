@@ -165,11 +165,11 @@ jobs:
             build/ipa/DecoderSec-${{ steps.meta.outputs.version }}.ipa
           generate_release_notes: true
           prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
-          name: decoder sec. ${{ steps.meta.outputs.version }}
+          name: NaiProxy ${{ steps.meta.outputs.version }}
           body: |
-            ## decoder sec. `${{ steps.meta.outputs.version }}`
+            ## NaiProxy `${{ steps.meta.outputs.version }}`
 
-            **Один файл:** [`DecoderSec.ipa`](https://github.com/decoder-dev/decoder-sec/releases/download/${{ steps.meta.outputs.version }}/DecoderSec.ipa)
+            **Один файл:** [`DecoderSec.ipa`](${{ github.server_url }}/${{ github.repository }}/releases/download/${{ steps.meta.outputs.version }}/DecoderSec.ipa)
 
             ### ESign (один раз)
             1. Скачай `DecoderSec.ipa`
@@ -189,7 +189,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.version }}
-          name: decoder sec. ${{ steps.meta.outputs.version }}
+          name: NaiProxy ${{ steps.meta.outputs.version }}
           prerelease: true
           generate_release_notes: true
           files: |

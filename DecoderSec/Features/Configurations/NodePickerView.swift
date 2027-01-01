@@ -29,30 +29,40 @@ struct NodePickerView: View {
     }
 
     var body: some View {
-        List {
-            ForEach(nodes) { node in
-                Button {
-                    selectedTag = node.tag
-                    XrayNodeSelection.setSelectedTag(node.tag, for: configuration.id)
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(node.displayName)
-                                .foregroundStyle(.primary)
-                            Text(subtitle(for: node))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                ForEach(nodes) { node in
+                    Button {
+                        selectedTag = node.tag
+                        XrayNodeSelection.setSelectedTag(node.tag, for: configuration.id)
+                    } label: {
+                        HStack(spacing: 12) {
+                            BrandGlyph(symbol: "point.3.connected.trianglepath.dotted", size: 38)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(node.displayName)
+                                    .foregroundStyle(Brand.Color.primaryText)
+                                Text(subtitle(for: node))
+                                    .font(Brand.Font.mono(10))
+                                    .foregroundStyle(Brand.Color.secondaryText)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                            if selectedTag == node.tag {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(Brand.Color.neon)
+                            }
                         }
-                        Spacer()
-                        if selectedTag == node.tag {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                        }
+                        .padding(14)
+                        .brandPanel(cornerRadius: 18)
                     }
+                    .buttonStyle(.plain)
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
         }
+        .scrollContentBackground(.hidden)
+        .background(Brand.Color.void)
         .navigationTitle("选择节点")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

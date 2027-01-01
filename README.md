@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/logo.png" alt="decoder sec." width="160" height="160" />
+  <img src="docs/logo.png" alt="NaiProxy" width="160" height="160" />
 </p>
 
-<h1 align="center">decoder sec.</h1>
+<h1 align="center">NaiProxy</h1>
 
 <p align="center">
   <strong>Premium iOS proxy client</strong><br/>
@@ -10,13 +10,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/decoder-dev/decoder-sec/actions/workflows/build-ipa.yml"><img src="https://github.com/decoder-dev/decoder-sec/actions/workflows/build-ipa.yml/badge.svg" alt="Build IPA" /></a>
-  <a href="https://github.com/decoder-dev/decoder-sec/releases"><img src="https://img.shields.io/github/v/release/decoder-dev/decoder-sec?include_prereleases" alt="Release" /></a>
+  <a href="https://github.com/Misacute1/NaiProxy-Shell/actions/workflows/build-ipa.yml"><img src="https://github.com/Misacute1/NaiProxy-Shell/actions/workflows/build-ipa.yml/badge.svg" alt="Build IPA" /></a>
+  <a href="https://github.com/Misacute1/NaiProxy-Shell/releases"><img src="https://img.shields.io/github/v/release/Misacute1/NaiProxy-Shell?include_prereleases" alt="Release" /></a>
 </p>
 
 ## About
 
-**decoder-sec** is a native Swift iOS app for managing proxy tunnels with a dark neon brand and Happ-compatible deep links for one-tap subscription import.
+**NaiProxy** is a native Swift iOS client for managing proxy tunnels. It supports Xray, sing-box, and mihomo, with Happ-compatible deep links for subscription import.
 
 - Packet Tunnel Network Extension
 - Engines via [EverywhereCore](https://github.com/NodePassProject/EverywhereCore): **Xray**, **sing-box**, **mihomo**
@@ -28,24 +28,24 @@
 
 | | |
 |---|---|
-| Display name | `decoder sec.` |
+| Display name | `˚✧₊+ 𝐍𝐚𝐢 +₊✧˚` |
+| Product name | `NaiProxy` |
 | Project | `DecoderSec.xcodeproj` |
 | Targets | `DecoderSec` · `DecoderSecTunnel` |
-| Bundle ID | `com.decodersec.app` |
-| Packet Tunnel | `com.decodersec.app.PacketTunnel` |
+| Bundle ID (kept for install compatibility) | `com.decodersec.app` |
+| Packet Tunnel (kept for install compatibility) | `com.decodersec.app.PacketTunnel` |
 
 [BRAND.md](./BRAND.md) · [DEEPLINKS.md](./DEEPLINKS.md) · [FORK.md](./FORK.md) · [CHANGELOG.md](./CHANGELOG.md) · [Releases](./docs/RELEASES.md)
 
 ## Downloads
 
-**Один файл:** [Releases](https://github.com/decoder-dev/decoder-sec/releases) → `DecoderSec.ipa`  
-ESign: импорт → подпись (Network Extension) → установка. См. [docs/ESIGN.md](./docs/ESIGN.md).
+**Один файл:** [Releases](https://github.com/Misacute1/NaiProxy-Shell/releases) → `DecoderSec.ipa`. ESign: импорт → подпись (Network Extension) → установка. См. [docs/ESIGN.md](./docs/ESIGN.md).
 
 ## Build
 
 ```bash
-git clone https://github.com/decoder-dev/decoder-sec.git
-cd decoder-sec
+git clone https://github.com/Misacute1/NaiProxy-Shell.git
+cd NaiProxy-Shell
 ./build.sh
 open DecoderSec.xcodeproj
 ```

@@ -228,8 +228,17 @@ extension SingBoxNormalizer {
             o["transport"] = ["type": "httpupgrade", "path": hu["path"] as? String ?? "/",
                               "host": hu["host"] as? String ?? ""]
         case "http", "h2":
-            let hu = (stream["httpupgradeSettings"] as? [String: Any]) ?? [:]
-            o["transport"] = ["type": "http", "path": hu["path"] as? String ?? "/"]
+            let http = (stream["httpSettings"] as? [String: Any]) ?? [:]
+            var transport: [String: Any] = [
+                "type": "http",
+                "path": http["path"] as? String ?? "/",
+            ]
+            if let hosts = http["host"] as? [String], !hosts.isEmpty {
+                transport["host"] = hosts
+            } else if let host = http["host"] as? String, !host.isEmpty {
+                transport["host"] = [host]
+            }
+            o["transport"] = transport
         default:
             break // tcp / xhttp unsupported by sing-box transport: plain tcp
         }

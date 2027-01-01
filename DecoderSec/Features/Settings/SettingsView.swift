@@ -188,7 +188,7 @@ struct SettingsView: View {
                             .font(Brand.Font.mono(12))
                             .foregroundStyle(Brand.Color.secondaryText)
                     }
-                    Text("decoder-sec · GPLv3")
+                    Text("NaiProxy · GPLv3")
                         .font(Brand.Font.mono(11))
                         .foregroundStyle(Brand.Color.secondaryText)
                 }

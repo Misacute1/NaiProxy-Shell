@@ -20,6 +20,7 @@ struct HomeView: View {
     @State private var coreSwitchBlocked = false
     @State private var pulse = false
     @State private var showSubscribe = false
+    @State private var showNodeDrawer = false
     @State private var heroAppeared = false
     @State private var metricsTick = 0
 
@@ -40,27 +41,22 @@ struct HomeView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         brandHero
-                            .padding(.top, 56)
-                            .padding(.bottom, 18)
+                            .padding(.top, 22)
+                            .padding(.bottom, 12)
                             .opacity(heroAppeared ? 1 : 0)
                             .offset(y: heroAppeared ? 0 : 12)
 
-                        VStack(spacing: 16) {
+                        VStack(spacing: 12) {
                             statusLine
-
-                            dashboardSection
-
                             if store.active == nil {
                                 emptyConfigCTA
                             } else {
                                 connectControl
                             }
-
+                            dashboardSection
                             secondaryStrip
-
                         }
-                        .padding(18)
-                        .brandPanel(cornerRadius: 28)
+                        .padding(.horizontal, 2)
                         .padding(.bottom, 20)
                     }
                     .padding(.horizontal, 24)
@@ -111,6 +107,9 @@ struct HomeView: View {
             }
         }
         .navigationViewStyle(.stack)
+        .overlay {
+            if showNodeDrawer { nodeDrawer }
+        }
     }
 
     // MARK: - Sections
@@ -118,8 +117,7 @@ struct HomeView: View {
     private var dashboardSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "chart.bar.fill")
-                    .foregroundStyle(Brand.Color.neon)
+                BrandGlyph(symbol: "chart.bar.xaxis", size: 28)
                 Text("仪表盘")
                     .font(Brand.Font.callout(14))
                     .foregroundStyle(Brand.Color.primaryText)
@@ -130,6 +128,7 @@ struct HomeView: View {
             }
             sessionMetrics
         }
+        .padding(.top, 4)
     }
 
     private var sessionMetrics: some View {
@@ -148,8 +147,8 @@ struct HomeView: View {
             )
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .brandPanel(cornerRadius: 20)
+        .padding(.vertical, 12)
+        .brandPanel(cornerRadius: 18)
         .onAppear { tunnel.refreshTraffic() }
     }
 
@@ -228,7 +227,7 @@ struct HomeView: View {
     private var brandHero: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("代理")
-                .font(.system(size: 44, weight: .bold, design: .rounded))
+                .font(.system(size: 34, weight: .bold, design: .rounded))
                 .foregroundStyle(Brand.Color.primaryText)
             Text(Brand.displayName)
                 .font(Brand.Font.callout(15))
@@ -252,10 +251,10 @@ struct HomeView: View {
                 .tracking(1.4)
                 .foregroundStyle(Brand.Color.secondaryText)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Capsule().fill(SwiftUI.Color.white.opacity(0.45)))
-        .overlay(Capsule().stroke(Brand.Color.hairline, lineWidth: 1))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Capsule().fill(Brand.Color.surface.opacity(0.72)))
+        .overlay(Capsule().stroke(Brand.Color.hairline.opacity(0.65), lineWidth: 1))
     }
 
     private var emptyConfigCTA: some View {
@@ -313,7 +312,7 @@ struct HomeView: View {
                 .tracking(0.6)
                 .foregroundStyle(Brand.Color.void)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 18)
+                .padding(.vertical, 15)
                 .background(
                     LinearGradient(
                         colors: [Brand.Color.neon, Brand.Color.neonDim],
@@ -336,12 +335,7 @@ struct HomeView: View {
                 ConfigurationsView()
             } label: {
                 HStack(spacing: 14) {
-                    ZStack {
-                        Circle().fill(Brand.Color.neon.opacity(0.16))
-                        Image(systemName: "doc.text.fill")
-                            .foregroundStyle(Brand.Color.neon)
-                    }
-                    .frame(width: 44, height: 44)
+                    BrandGlyph(symbol: "doc.text", size: 42)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("当前配置")
                             .font(Brand.Font.mono(11))
@@ -361,6 +355,28 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
 
+            if let active = store.active {
+                let nodes = XrayNodeCatalog.nodes(from: active.content)
+                if nodes.count > 1 {
+                    Button { showNodeDrawer = true } label: {
+                        HStack(spacing: 12) {
+                            BrandGlyph(symbol: "point.3.connected.trianglepath.dotted", size: 36)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("当前节点").font(Brand.Font.mono(11)).foregroundStyle(Brand.Color.secondaryText)
+                                Text(nodes.first(where: { $0.tag == (XrayNodeSelection.selectedTag(for: active.id) ?? nodes[0].tag) })?.displayName ?? nodes[0].displayName)
+                                    .font(Brand.Font.callout(15)).foregroundStyle(Brand.Color.primaryText).lineLimit(1)
+                            }
+                            Spacer()
+                            Text("切换").font(Brand.Font.callout(13)).foregroundStyle(Brand.Color.neon)
+                            Image(systemName: "chevron.right").foregroundStyle(Brand.Color.secondaryText)
+                        }
+                        .padding(15)
+                        .brandPanel(cornerRadius: 20)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
             HStack(spacing: 8) {
                 ForEach(CoreType.allCases) { core in
                     coreChip(core)
@@ -375,6 +391,64 @@ struct HomeView: View {
             .pickerStyle(.segmented)
 
         }
+    }
+
+    private var nodeDrawer: some View {
+        ZStack {
+            Color.black.opacity(0.28).ignoresSafeArea().onTapGesture { showNodeDrawer = false }
+            if let active = store.active {
+                let nodes = XrayNodeCatalog.nodes(from: active.content)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("选择节点").font(Brand.Font.display(21)).foregroundStyle(Brand.Color.primaryText)
+                            Text("\(nodes.count) 个可用节点").font(Brand.Font.mono(11)).foregroundStyle(Brand.Color.secondaryText)
+                        }
+                        Spacer()
+                        Button { showNodeDrawer = false } label: {
+                            Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Brand.Color.secondaryText).padding(10)
+                                .background(.ultraThinMaterial, in: Circle())
+                        }
+                    }
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach(nodes) { node in
+                                let selected = XrayNodeSelection.selectedTag(for: active.id) == node.tag ||
+                                    (XrayNodeSelection.selectedTag(for: active.id) == nil && node.id == nodes.first?.id)
+                                Button {
+                                    XrayNodeSelection.setSelectedTag(node.tag, for: active.id)
+                                    showNodeDrawer = false
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(selected ? Brand.Color.neon : Brand.Color.secondaryText)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(node.displayName).font(Brand.Font.callout(15)).foregroundStyle(Brand.Color.primaryText).lineLimit(1)
+                                            Text([node.proto?.uppercased(), node.address].compactMap { $0 }.joined(separator: " · "))
+                                                .font(Brand.Font.mono(10)).foregroundStyle(Brand.Color.secondaryText).lineLimit(1)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(12)
+                                    .background(selected ? Brand.Color.neon.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 420)
+                .frame(maxHeight: 520)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).stroke(.white.opacity(0.55), lineWidth: 1))
+                .shadow(color: .black.opacity(0.18), radius: 30, y: 16)
+                .padding(24)
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: showNodeDrawer)
     }
 
 
