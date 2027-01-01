@@ -217,34 +217,16 @@ struct HomeView: View {
     }
 
     private var brandHero: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("代理")
-                    .font(.system(size: 44, weight: .bold, design: .rounded))
-                    .foregroundStyle(Brand.Color.primaryText)
-                Text(Brand.displayName)
-                    .font(Brand.Font.callout(15))
-                    .foregroundStyle(Brand.Color.secondaryText)
-                Text(Brand.tagline)
-                    .font(Brand.Font.mono(11))
-                    .foregroundStyle(Brand.Color.secondaryText)
-            }
-            Spacer()
-            Image("BrandLogo")
-                .resizable()
-                .interpolation(.high)
-                .scaledToFill()
-                .frame(width: 76, height: 76)
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .stroke(SwiftUI.Color.white.opacity(0.9), lineWidth: 1.5)
-                )
-                .neonGlow(
-                    radius: tunnel.status == .connected ? 18 : 10,
-                    opacity: tunnel.status == .connected ? 0.55 : 0.28
-                )
-                .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("代理")
+                .font(.system(size: 44, weight: .bold, design: .rounded))
+                .foregroundStyle(Brand.Color.primaryText)
+            Text(Brand.displayName)
+                .font(Brand.Font.callout(15))
+                .foregroundStyle(Brand.Color.secondaryText)
+            Text(Brand.tagline)
+                .font(Brand.Font.mono(11))
+                .foregroundStyle(Brand.Color.secondaryText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
