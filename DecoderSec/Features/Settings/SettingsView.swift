@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var hwidCopied = false
     @ObservedObject private var backgroundStore = BackgroundStore.shared
     @ObservedObject private var themeStore = ThemeStore.shared
+    @ObservedObject private var paletteStore = PaletteStore.shared
 
     var body: some View {
         NavigationView {
@@ -40,12 +41,52 @@ struct SettingsView: View {
                 }
 
                 Section("外观") {
-                    Picker("主题", selection: $themeStore.theme) {
-                        ForEach(AppTheme.allCases) { t in
-                            Text(t.label).tag(t)
+                    // 莫奈配色：当前三色预览
+                    HStack(spacing: 10) {
+                        Text("莫奈配色")
+                        Spacer()
+                        ForEach(Array([paletteStore.palette.primary, paletteStore.palette.secondary, paletteStore.palette.accent].enumerated()), id: \.offset) { _, c in
+                            Circle().fill(c.color).frame(width: 22, height: 22)
+                                .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 1))
+                        }
+                        Text(paletteStore.mode == .auto ? "自动取色" : (paletteStore.mode == .preset ? "预设" : "手动"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    // 四套预设
+                    HStack(spacing: 8) {
+                        ForEach(PalettePreset.all) { preset in
+                            Button {
+                                paletteStore.applyPreset(preset)
+                            } label: {
+                                VStack(spacing: 5) {
+                                    HStack(spacing: 3) {
+                                        Circle().fill(preset.palette.primary.color).frame(width: 14, height: 14)
+                                        Circle().fill(preset.palette.accent.color).frame(width: 14, height: 14)
+                                    }
+                                    Text(preset.label).font(.caption2)
+                                }
+                                .padding(.vertical, 7).padding(.horizontal, 6)
+                                .frame(maxWidth: .infinity)
+                                .background(paletteStore.presetID == preset.id ? preset.palette.accent.color.opacity(0.18) : Color.gray.opacity(0.08))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(paletteStore.presetID == preset.id ? preset.palette.accent.color : Color.clear, lineWidth: 1.5))
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .pickerStyle(.segmented)
+                    // 手动微调强调色，实时预览
+                    ColorPicker("手动微调按钮颜色", selection: Binding(
+                        get: { paletteStore.palette.accent.color },
+                        set: { paletteStore.setAccent($0) }
+                    ), supportsOpacity: false)
+                    if paletteStore.mode != .auto {
+                        Button {
+                            paletteStore.restoreAuto()
+                        } label: {
+                            Label("恢复自动取色", systemImage: "wand.and.stars")
+                        }
+                    }
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text("全局透明度")

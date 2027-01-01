@@ -15,6 +15,7 @@ struct HomeView: View {
     @EnvironmentObject private var store: ConfigurationStore
     @ObservedObject private var backgroundStore = BackgroundStore.shared
     @ObservedObject private var themeStore = ThemeStore.shared
+    @ObservedObject private var paletteStore = PaletteStore.shared
     @ObservedObject private var modeStore = ProxyModeStore.shared
     @State private var coreSwitchBlocked = false
     @State private var pulse = false
@@ -30,7 +31,7 @@ struct HomeView: View {
                         .resizable()
                         .scaledToFill()
                         .ignoresSafeArea()
-                    Rectangle().fill(themeStore.theme == .black ? AnyShapeStyle(SwiftUI.Color.black.opacity(0.45)) : AnyShapeStyle(.ultraThinMaterial)).opacity(themeStore.theme == .black ? themeStore.glassOpacity : themeStore.glassOpacity).ignoresSafeArea()
+                    Rectangle().fill(.ultraThinMaterial).opacity(themeStore.glassOpacity).ignoresSafeArea()
                 } else {
                     Brand.Color.void.ignoresSafeArea()
                     ambientBackground

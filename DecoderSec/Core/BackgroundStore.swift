@@ -35,10 +35,12 @@ final class BackgroundStore: ObservableObject {
         guard let jpeg = resized.jpegData(compressionQuality: 0.85) else { return }
         try? jpeg.write(to: fileURL, options: .atomic)
         image = resized
+        PaletteStore.shared.wallpaperChanged()
     }
 
     func clear() {
         try? FileManager.default.removeItem(at: fileURL)
         image = nil
+        PaletteStore.shared.wallpaperChanged()
     }
 }
