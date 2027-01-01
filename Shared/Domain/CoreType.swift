@@ -8,8 +8,8 @@
 import Foundation
 
 enum CoreType: String, CaseIterable, Identifiable {
-    case singbox
     case xray
+    case singbox
     case mihomo
 
     var id: String { rawValue }

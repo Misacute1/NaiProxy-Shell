@@ -46,7 +46,7 @@ enum AppSettingsStore {
     static func setDNSServers(_ v: [String]) { defaults.set(v, forKey: Key.dnsServers) }
 
     static func getSelectedCore() -> CoreType {
-        CoreType(rawValue: defaults.string(forKey: Key.selectedCore) ?? "") ?? .singbox
+        CoreType(rawValue: defaults.string(forKey: Key.selectedCore) ?? "") ?? .xray
     }
     static func setSelectedCore(_ v: CoreType) { defaults.set(v.rawValue, forKey: Key.selectedCore) }
 
