@@ -66,33 +66,32 @@ final class ConfigurationStore: ObservableObject {
 
         reload()
         seedIfEmpty()
-        migrateSingBoxSubscriptionsToXray()
+        migrateXraySubscriptionsToSingBox()
     }
 
-    /// One-time: subscriptions migrated to sing-box by the previous build
-    /// do not connect there; Xray runs. Copy them back to Xray and select it.
-    private func migrateSingBoxSubscriptionsToXray() {
-        let key = "decoder.migratedSingBoxSubsToXray"
+    /// One-time: copy Xray-filed subscriptions to sing-box and select it.
+    private func migrateXraySubscriptionsToSingBox() {
+        let key = "decoder.migratedXraySubsToSingBoxV2"
         guard !UserDefaults.standard.bool(forKey: key) else { return }
         UserDefaults.standard.set(true, forKey: key)
-        let singSubs = configurations.filter { $0.coreType == .singbox && $0.sourceURL != nil }
-        guard !singSubs.isEmpty else { return }
+        let xraySubs = configurations.filter { $0.coreType == .xray && $0.sourceURL != nil }
+        guard !xraySubs.isEmpty else { return }
         var firstCopy: Configuration?
-        for cfg in singSubs {
-            if let existing = configurations.first(where: { $0.coreType == .xray && $0.sourceURL == cfg.sourceURL }) {
+        for cfg in xraySubs {
+            if let existing = configurations.first(where: { $0.coreType == .singbox && $0.sourceURL == cfg.sourceURL }) {
                 if firstCopy == nil { firstCopy = existing }
                 continue
             }
-            if let copy = create(name: cfg.name, type: .xray, content: cfg.content, sourceURL: cfg.sourceURL),
+            if let copy = create(name: cfg.name, type: .singbox, content: cfg.content, sourceURL: cfg.sourceURL),
                firstCopy == nil {
                 firstCopy = copy
             }
         }
         if let firstCopy {
-            activeIDByCoreType[.xray] = firstCopy.id
+            activeIDByCoreType[.singbox] = firstCopy.id
             persistActiveMap()
         }
-        selectedCore = .xray
+        selectedCore = .singbox
     }
 
     /// True only when persistence loaded a store AND the model actually contains

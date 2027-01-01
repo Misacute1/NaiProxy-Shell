@@ -13,6 +13,7 @@ enum SingBoxNormalizer: JSONCoreNormalizer {
 
     static func normalize(_ content: String, useZashboard: Bool) throws -> String {
         var root = try parseJSONObject(content)
+        convertXrayOutboundsIfNeeded(&root)
         var inbounds = (root["inbounds"] as? [[String: Any]]) ?? []
         if let first = inbounds.firstIndex(where: { isTunInbound($0, typeKey: "type") }) {
             var patched = inbounds[first]
@@ -58,5 +59,168 @@ enum SingBoxNormalizer: JSONCoreNormalizer {
         log["level"] = cappedLevel(log["level"] as? String, order: logOrder, floor: logFloor)
         if let output = log["output"] as? String, isLogFilePath(output) { log["output"] = "" }
         return log
+    }
+}
+
+// MARK: - Xray-format config conversion
+// Subscription import produces Xray JSON (protocol/settings/streamSettings).
+// sing-box cannot read that shape, so convert outbounds before use.
+extension SingBoxNormalizer {
+    static func convertXrayOutboundsIfNeeded(_ root: inout [String: Any]) {
+        guard let outbounds = root["outbounds"] as? [[String: Any]],
+              outbounds.contains(where: { $0["protocol"] != nil }) else { return }
+        var converted: [[String: Any]] = []
+        var proxyTags: [String] = []
+        for ob in outbounds {
+            guard let proto = (ob["protocol"] as? String)?.lowercased() else { continue }
+            let tag = (ob["tag"] as? String) ?? proto
+            let settings = (ob["settings"] as? [String: Any]) ?? [:]
+            let stream = (ob["streamSettings"] as? [String: Any]) ?? [:]
+            switch proto {
+            case "freedom":
+                converted.append(["type": "direct", "tag": tag == "proxy" ? "direct" : tag])
+            case "blackhole":
+                converted.append(["type": "block", "tag": tag])
+            case "dns":
+                converted.append(["type": "dns", "tag": tag])
+            case "vless", "vmess":
+                guard let vnext = (settings["vnext"] as? [[String: Any]])?.first,
+                      let user = (vnext["users"] as? [[String: Any]])?.first else { continue }
+                var o: [String: Any] = [
+                    "type": proto, "tag": tag,
+                    "server": vnext["address"] as? String ?? "",
+                    "server_port": intVal(vnext["port"]) ?? 443,
+                    "uuid": user["id"] as? String ?? "",
+                ]
+                if proto == "vless" {
+                    if let flow = user["flow"] as? String, !flow.isEmpty { o["flow"] = flow }
+                } else {
+                    o["alter_id"] = intVal(user["alterId"]) ?? 0
+                    o["security"] = (user["security"] as? String) ?? "auto"
+                }
+                applyStream(&o, stream)
+                converted.append(o); proxyTags.append(tag)
+            case "trojan", "shadowsocks", "socks", "hysteria2":
+                guard let server = (settings["servers"] as? [[String: Any]])?.first else { continue }
+                var o: [String: Any] = [
+                    "type": proto == "socks" ? "socks" : proto, "tag": tag,
+                    "server": server["address"] as? String ?? "",
+                    "server_port": intVal(server["port"]) ?? 443,
+                ]
+                if proto == "shadowsocks" {
+                    o["method"] = server["method"] as? String ?? ""
+                    o["password"] = server["password"] as? String ?? ""
+                } else if proto == "socks" {
+                    o["version"] = "5"
+                    if let u = (server["users"] as? [[String: Any]])?.first {
+                        o["username"] = u["user"] as? String ?? ""
+                        o["password"] = u["pass"] as? String ?? ""
+                    }
+                } else {
+                    o["password"] = server["password"] as? String ?? ""
+                }
+                if proto == "hysteria2" {
+                    let tls = (stream["tlsSettings"] as? [String: Any]) ?? [:]
+                    var t: [String: Any] = ["enabled": true, "server_name": tls["serverName"] as? String ?? (server["address"] as? String ?? "")]
+                    if (tls["allowInsecure"] as? Bool) == true { t["insecure"] = true }
+                    o["tls"] = t
+                    if let hy2 = stream["hy2Settings"] as? [String: Any],
+                       let obfs = hy2["obfs"] as? [String: Any] {
+                        o["obfs"] = ["type": obfs["type"] as? String ?? "salamander",
+                                     "password": obfs["password"] as? String ?? ""]
+                    }
+                } else {
+                    applyStream(&o, stream)
+                }
+                converted.append(o); proxyTags.append(tag)
+            default:
+                continue
+            }
+        }
+        guard !proxyTags.isEmpty else { return }
+        if !converted.contains(where: { ($0["type"] as? String) == "direct" }) {
+            converted.append(["type": "direct", "tag": "direct"])
+        }
+        if !converted.contains(where: { ($0["type"] as? String) == "block" }) {
+            converted.append(["type": "block", "tag": "block"])
+        }
+        if !converted.contains(where: { ($0["type"] as? String) == "dns" }) {
+            converted.append(["type": "dns", "tag": "dns-out"])
+        }
+        // Selector so dashboard can switch nodes; route final points at it.
+        converted.insert([
+            "type": "selector", "tag": "proxy-select",
+            "outbounds": proxyTags, "default": proxyTags[0],
+        ], at: 0)
+        root["outbounds"] = converted
+        root.removeValue(forKey: "routing")
+        var route = (root["route"] as? [String: Any]) ?? [:]
+        route["final"] = "proxy-select"
+        route["auto_detect_interface"] = true
+        if route["rules"] == nil {
+            route["rules"] = [["protocol": "dns", "outbound": "dns-out"]]
+        }
+        root["route"] = route
+        if root["dns"] == nil {
+            root["dns"] = [
+                "servers": [
+                    ["tag": "remote", "address": "https://8.8.8.8/dns-query", "detour": "proxy-select"],
+                    ["tag": "local", "address": "223.5.5.5", "detour": "direct"],
+                ],
+                "final": "remote",
+                "strategy": "prefer_ipv4",
+            ]
+        }
+    }
+
+    private static func intVal(_ v: Any?) -> Int? {
+        if let i = v as? Int { return i }
+        if let n = v as? NSNumber { return n.intValue }
+        if let s = v as? String { return Int(s) }
+        return nil
+    }
+
+    private static func applyStream(_ o: inout [String: Any], _ stream: [String: Any]) {
+        let security = ((stream["security"] as? String) ?? "none").lowercased()
+        if security == "tls" || security == "reality" {
+            let tlsS = (stream["tlsSettings"] as? [String: Any]) ?? [:]
+            let realityS = (stream["realitySettings"] as? [String: Any]) ?? [:]
+            var tls: [String: Any] = ["enabled": true]
+            let sni = (tlsS["serverName"] as? String) ?? (realityS["serverName"] as? String) ?? ""
+            if !sni.isEmpty { tls["server_name"] = sni }
+            if let alpn = tlsS["alpn"] as? [String], !alpn.isEmpty { tls["alpn"] = alpn }
+            if (tlsS["allowInsecure"] as? Bool) == true { tls["insecure"] = true }
+            let fp = (tlsS["fingerprint"] as? String) ?? (realityS["fingerprint"] as? String) ?? ""
+            if !fp.isEmpty { tls["utls"] = ["enabled": true, "fingerprint": fp] }
+            if security == "reality" {
+                tls["reality"] = [
+                    "enabled": true,
+                    "public_key": realityS["publicKey"] as? String ?? "",
+                    "short_id": realityS["shortId"] as? String ?? "",
+                ]
+            }
+            o["tls"] = tls
+        }
+        switch ((stream["network"] as? String) ?? "tcp").lowercased() {
+        case "ws":
+            let ws = (stream["wsSettings"] as? [String: Any]) ?? [:]
+            var transport: [String: Any] = ["type": "ws", "path": ws["path"] as? String ?? "/"]
+            if let headers = ws["headers"] as? [String: Any], !headers.isEmpty {
+                transport["headers"] = headers
+            }
+            o["transport"] = transport
+        case "grpc":
+            let grpc = (stream["grpcSettings"] as? [String: Any]) ?? [:]
+            o["transport"] = ["type": "grpc", "service_name": grpc["serviceName"] as? String ?? ""]
+        case "httpupgrade":
+            let hu = (stream["httpupgradeSettings"] as? [String: Any]) ?? [:]
+            o["transport"] = ["type": "httpupgrade", "path": hu["path"] as? String ?? "/",
+                              "host": hu["host"] as? String ?? ""]
+        case "http", "h2":
+            let hu = (stream["httpupgradeSettings"] as? [String: Any]) ?? [:]
+            o["transport"] = ["type": "http", "path": hu["path"] as? String ?? "/"]
+        default:
+            break // tcp / xhttp unsupported by sing-box transport: plain tcp
+        }
     }
 }

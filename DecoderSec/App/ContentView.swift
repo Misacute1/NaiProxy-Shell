@@ -23,7 +23,10 @@ struct ContentView: View {
             } else {
                 TabView {
                     HomeView()
-                        .tabItem { Label(Brand.shortName, systemImage: "shield.lefthalf.filled") }
+                        .tabItem { Label("代理", systemImage: "shield.lefthalf.filled") }
+
+                    DashboardTabView()
+                        .tabItem { Label("仪表盘", systemImage: "chart.bar.fill") }
 
                     SettingsView()
                         .tabItem { Label("设置", systemImage: "slider.horizontal.3") }
@@ -191,6 +194,35 @@ private struct RunningRootView: View {
         case .connecting: return "连接中…"
         case .reasserting: return "重连中…"
         default: return "运行中"
+        }
+    }
+}
+
+
+private struct DashboardTabView: View {
+    @EnvironmentObject private var tunnel: TunnelManager
+    @EnvironmentObject private var store: ConfigurationStore
+
+    var body: some View {
+        if tunnel.coreRunning && store.selectedCore != .xray {
+            DashboardView()
+        } else {
+            ZStack {
+                Brand.Color.void.ignoresSafeArea()
+                VStack(spacing: 12) {
+                    Image(systemName: "chart.bar.fill")
+                        .font(.system(size: 36))
+                        .foregroundStyle(Brand.Color.neon)
+                    Text("仪表盘")
+                        .font(Brand.Font.display(20))
+                        .foregroundStyle(Brand.Color.primaryText)
+                    Text(tunnel.coreRunning ? "Xray 内核没有仪表盘，切 sing-box 或 mihomo 后连接查看。" : "连接后这里显示流量和节点。")
+                        .font(Brand.Font.body(14))
+                        .foregroundStyle(Brand.Color.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                }
+            }
         }
     }
 }

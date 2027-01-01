@@ -28,7 +28,7 @@ struct HomeView: View {
                         .resizable()
                         .scaledToFill()
                         .ignoresSafeArea()
-                    Rectangle().fill(.ultraThinMaterial).opacity(0.55).ignoresSafeArea()
+                    Rectangle().fill(.ultraThinMaterial).opacity(0.82).ignoresSafeArea()
                 } else {
                     Brand.Color.void.ignoresSafeArea()
                     ambientBackground
@@ -37,7 +37,7 @@ struct HomeView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         brandHero
-                            .padding(.top, 12)
+                            .padding(.top, 56)
                             .padding(.bottom, 18)
                             .opacity(heroAppeared ? 1 : 0)
                             .offset(y: heroAppeared ? 0 : 12)
@@ -358,23 +358,6 @@ struct HomeView: View {
                 }
             }
 
-            Toggle(isOn: $appState.useZashboardEnabled) {
-                HStack(spacing: 14) {
-                    ZStack {
-                        Circle().fill(Brand.Color.neon.opacity(0.16))
-                        Image(systemName: "chart.bar.fill")
-                            .foregroundStyle(Brand.Color.neon)
-                    }
-                    .frame(width: 44, height: 44)
-                    Text("仪表盘")
-                        .font(Brand.Font.body(15))
-                        .foregroundStyle(Brand.Color.primaryText)
-                }
-            }
-            .disabled(isToggleDisabled)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .brandPanel(cornerRadius: 20)
         }
     }
 
@@ -388,7 +371,7 @@ struct HomeView: View {
                     .font(Brand.Font.callout(14))
                     .foregroundStyle(Brand.Color.primaryText)
             }
-            Text("点上方配置可切换节点，内核可在 sing-box 与 mihomo 间切换；连接后打开仪表盘能看实时流量。")
+            Text("点上方配置可切换节点，内核可在 Xray、sing-box 与 mihomo 间切换；连接后到底部仪表盘页看实时流量。")
                 .font(Brand.Font.body(13))
                 .foregroundStyle(Brand.Color.secondaryText)
                 .lineSpacing(3)
