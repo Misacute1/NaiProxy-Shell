@@ -66,6 +66,33 @@ final class ConfigurationStore: ObservableObject {
 
         reload()
         seedIfEmpty()
+        migrateXraySubscriptionsToSingBox()
+    }
+
+    /// One-time: subscriptions imported before the default-core change were
+    /// filed under Xray. Copy them to sing-box (the core that runs) and
+    /// select sing-box so the user can connect without re-importing.
+    private func migrateXraySubscriptionsToSingBox() {
+        let key = "decoder.migratedXraySubsToSingBox"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let xraySubs = configurations.filter { $0.coreType == .xray && $0.sourceURL != nil }
+        guard !xraySubs.isEmpty else { return }
+        var firstCopy: Configuration?
+        for cfg in xraySubs {
+            if configurations.contains(where: { $0.coreType == .singbox && $0.sourceURL == cfg.sourceURL }) {
+                continue
+            }
+            if let copy = create(name: cfg.name, type: .singbox, content: cfg.content, sourceURL: cfg.sourceURL),
+               firstCopy == nil {
+                firstCopy = copy
+            }
+        }
+        if let firstCopy {
+            activeIDByCoreType[.singbox] = firstCopy.id
+            persistActiveMap()
+        }
+        selectedCore = .singbox
     }
 
     /// True only when persistence loaded a store AND the model actually contains

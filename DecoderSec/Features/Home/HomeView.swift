@@ -455,9 +455,6 @@ struct HomeView: View {
         if !tunnel.isReady { return "加载中" }
         switch tunnel.status {
         case .connected:
-            if !tunnel.coreRunning {
-                return "已连接（内核异常）"
-            }
             return "已连接"
         case .connecting: return "连接中…"
         case .disconnecting: return "断开中…"
