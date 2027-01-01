@@ -52,9 +52,12 @@ enum Brand {
         var body: some View {
             ZStack {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Brand.Color.surface.opacity(themeStore.glassOpacity))
+                    .fill(SwiftUI.Color.white.opacity(0.52 * themeStore.glassOpacity))
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(paletteStore.palette.primary.color.opacity(0.30 * themeStore.glassOpacity))
+                    .fill(paletteStore.palette.primary.color.opacity(0.22 * themeStore.glassOpacity))
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(LinearGradient(colors: [SwiftUI.Color.white.opacity(0.55), SwiftUI.Color.white.opacity(0.05)],
+                                         startPoint: .top, endPoint: .bottom))
                 if #available(iOS 26.0, *) {
                     SwiftUI.Color.clear.glassEffect(.clear, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 }
@@ -98,8 +101,10 @@ extension View {
             .background(Brand.PanelBackground(cornerRadius: cornerRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(Brand.Color.hairline, lineWidth: 1)
+                    .stroke(LinearGradient(colors: [SwiftUI.Color.white.opacity(0.9), Brand.Color.hairline],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
             )
+            .shadow(color: PaletteStore.shared.palette.accent.color.opacity(0.14), radius: 16, x: 0, y: 8)
     }
 }
 

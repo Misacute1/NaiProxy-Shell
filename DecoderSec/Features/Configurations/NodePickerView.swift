@@ -35,7 +35,9 @@ struct NodePickerView: View {
                     selectedTag = node.tag
                     XrayNodeSelection.setSelectedTag(node.tag, for: configuration.id)
                 } label: {
-                    HStack {
+                    HStack(spacing: 12) {
+                        Circle().fill(selectedTag == node.tag ? Brand.Color.neon : Brand.Color.neon.opacity(0.25))
+                            .frame(width: 8, height: 8)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(node.displayName)
                                 .foregroundStyle(.primary)
@@ -47,12 +49,14 @@ struct NodePickerView: View {
                         Spacer()
                         if selectedTag == node.tag {
                             Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
+                                .foregroundStyle(Brand.Color.neon)
                         }
                     }
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Brand.Color.void.ignoresSafeArea())
         .navigationTitle("选择节点")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

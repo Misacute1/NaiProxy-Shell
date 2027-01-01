@@ -184,10 +184,9 @@ final class TunnelManager: ObservableObject {
             return lines.joined(separator: "\n")
         }
         var content = XrayNodeSelection.applySelection(to: configuration.content, configID: configuration.id)
-        if mode != .rule,
-           var root = try? JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any] {
+        if var root = try? JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any] {
             root["decoderMode"] = mode.rawValue
-            if configuration.coreType == .xray {
+            if configuration.coreType == .xray, mode != .rule {
                 var routing = (root["routing"] as? [String: Any]) ?? [:]
                 routing["rules"] = [[
                     "type": "field",

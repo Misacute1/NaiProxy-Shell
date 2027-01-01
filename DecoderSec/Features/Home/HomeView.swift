@@ -350,6 +350,12 @@ struct HomeView: View {
                             .font(Brand.Font.body(16))
                             .foregroundStyle(Brand.Color.primaryText)
                             .lineLimit(1)
+                        if let node = currentNodeName {
+                            Text(node)
+                                .font(Brand.Font.mono(11))
+                                .foregroundStyle(Brand.Color.secondaryText)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
@@ -404,6 +410,13 @@ struct HomeView: View {
                 )
         }
         .buttonStyle(.plain)
+    }
+
+    private var currentNodeName: String? {
+        guard let active = store.active else { return nil }
+        let nodes = XrayNodeCatalog.nodes(from: active.content)
+        let tag = XrayNodeSelection.selectedTag(for: active.id)
+        return (nodes.first { $0.tag == tag } ?? nodes.first)?.displayName
     }
 
     // MARK: - State

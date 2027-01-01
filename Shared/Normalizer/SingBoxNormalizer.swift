@@ -175,10 +175,10 @@ extension SingBoxNormalizer {
         if root["dns"] == nil {
             root["dns"] = [
                 "servers": [
-                    ["tag": "remote", "address": "https://8.8.8.8/dns-query", "detour": "proxy-select"],
+                    ["tag": "remote", "address": "https://8.8.8.8/dns-query", "detour": decoderMode == "direct" ? "direct" : "proxy-select"],
                     ["tag": "local", "address": "223.5.5.5", "detour": "direct"],
                 ],
-                "final": "remote",
+                "final": decoderMode == "direct" ? "local" : "remote",
                 "strategy": "prefer_ipv4",
             ]
         }
