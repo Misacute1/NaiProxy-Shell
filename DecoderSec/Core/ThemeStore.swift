@@ -18,7 +18,12 @@ final class ThemeStore: ObservableObject {
     @Published var theme: AppTheme {
         didSet { UserDefaults.standard.set(theme.rawValue, forKey: "decoder.theme") }
     }
+    @Published var glassOpacity: Double {
+        didSet { UserDefaults.standard.set(glassOpacity, forKey: "decoder.glassOpacity") }
+    }
     private init() {
         theme = AppTheme(rawValue: UserDefaults.standard.string(forKey: "decoder.theme") ?? "") ?? .white
+        let saved = UserDefaults.standard.object(forKey: "decoder.glassOpacity") as? Double
+        glassOpacity = saved ?? 0.82
     }
 }

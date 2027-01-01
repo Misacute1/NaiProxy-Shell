@@ -46,6 +46,15 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("全局透明度")
+                            Spacer()
+                            Text("\(Int(themeStore.glassOpacity * 100))%")
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(value: $themeStore.glassOpacity, in: 0.15...1.0)
+                    }
                     if #available(iOS 16.0, *) {
                         BackgroundPickerButton()
                     }

@@ -72,13 +72,15 @@ enum Brand {
     /// Solid brand panel surface (glass hooks land when we adopt iOS 26-only chrome).
     struct PanelBackground: View {
         var cornerRadius: CGFloat = 14
+        @ObservedObject private var themeStore = ThemeStore.shared
 
         var body: some View {
-            if #available(iOS 26.0, *) {
-                SwiftUI.Color.clear.glassEffect(.clear, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            } else {
+            ZStack {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Brand.Color.surface)
+                    .fill(Brand.Color.surface.opacity(themeStore.glassOpacity))
+                if #available(iOS 26.0, *) {
+                    SwiftUI.Color.clear.glassEffect(.clear, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                }
             }
         }
     }

@@ -29,7 +29,7 @@ struct HomeView: View {
                         .resizable()
                         .scaledToFill()
                         .ignoresSafeArea()
-                    Rectangle().fill(themeStore.theme == .black ? AnyShapeStyle(SwiftUI.Color.black.opacity(0.45)) : AnyShapeStyle(.ultraThinMaterial)).opacity(themeStore.theme == .black ? 1 : 0.82).ignoresSafeArea()
+                    Rectangle().fill(themeStore.theme == .black ? AnyShapeStyle(SwiftUI.Color.black.opacity(0.45)) : AnyShapeStyle(.ultraThinMaterial)).opacity(themeStore.theme == .black ? themeStore.glassOpacity : themeStore.glassOpacity).ignoresSafeArea()
                 } else {
                     Brand.Color.void.ignoresSafeArea()
                     ambientBackground
