@@ -14,7 +14,6 @@ struct SettingsView: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @State private var hwidCopied = false
     @ObservedObject private var backgroundStore = BackgroundStore.shared
-    @State private var bgPickerItem: PhotosPickerItem?
 
     var body: some View {
         NavigationView {
@@ -41,9 +40,7 @@ struct SettingsView: View {
 
                 Section("外观") {
                     if #available(iOS 16.0, *) {
-                        PhotosPicker(selection: $bgPickerItem, matching: .images) {
-                            Label("更换背景", systemImage: "photo.on.rectangle")
-                        }
+                        BackgroundPickerButton()
                     }
                     if backgroundStore.image != nil {
                         Button(role: .destructive) {
@@ -142,14 +139,6 @@ struct SettingsView: View {
             .background(Brand.Color.void)
             .navigationTitle(String(localized: "Settings"))
             .modifier(HideScrollBackgroundIfAvailable())
-            .onChange(of: bgPickerItem) { item in
-                guard let item else { return }
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self) {
-                        await MainActor.run { backgroundStore.setImage(from: data) }
-                    }
-                }
-            }
             .onChange(of: appState.alwaysOnEnabled) { newValue in
                 Task { await tunnel.applyAlwaysOn(newValue) }
             }
@@ -165,6 +154,26 @@ private struct HideScrollBackgroundIfAvailable: ViewModifier {
             content.scrollContentBackground(.hidden)
         } else {
             content
+        }
+    }
+}
+
+
+@available(iOS 16.0, *)
+private struct BackgroundPickerButton: View {
+    @State private var item: PhotosPickerItem?
+
+    var body: some View {
+        PhotosPicker(selection: $item, matching: .images) {
+            Label("更换背景", systemImage: "photo.on.rectangle")
+        }
+        .onChange(of: item) { newItem in
+            guard let newItem else { return }
+            Task {
+                if let data = try? await newItem.loadTransferable(type: Data.self) {
+                    await MainActor.run { BackgroundStore.shared.setImage(from: data) }
+                }
+            }
         }
     }
 }
