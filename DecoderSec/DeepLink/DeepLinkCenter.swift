@@ -52,7 +52,6 @@ final class DeepLinkCenter: ObservableObject {
                 present(String(localized: "Routing disabled."))
 
             case .connect:
-                store.selectedCore = .xray
                 await tunnel.setEnabled(true, configuration: effectiveActiveConfiguration())
 
             case .disconnect:
@@ -62,7 +61,6 @@ final class DeepLinkCenter: ObservableObject {
                 if tunnel.status.isActive {
                     await tunnel.setEnabled(false, configuration: store.active)
                 } else {
-                    store.selectedCore = .xray
                     await tunnel.setEnabled(true, configuration: effectiveActiveConfiguration())
                 }
 
@@ -96,7 +94,7 @@ final class DeepLinkCenter: ObservableObject {
 
     private func importSubscription(_ url: URL) async throws {
         let result = try await SubscriptionImporter.fetch(from: url)
-        let core: CoreType = result.content.contains("proxies:") ? .mihomo : .xray
+        let core: CoreType = result.content.contains("proxies:") ? .mihomo : .singbox
         store.selectedCore = core
         var content = result.content
         if core == .xray, routing.routingEnabled, let profile = routing.activeProfile {
