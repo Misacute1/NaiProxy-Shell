@@ -40,6 +40,8 @@ struct TunnelTrafficSnapshot: Equatable {
     var available: Bool
     var up: Int64
     var down: Int64
+    var upSpeed: Int64 = 0
+    var downSpeed: Int64 = 0
     var reason: String?
 
     static let unavailable = TunnelTrafficSnapshot(available: false, up: 0, down: 0, reason: nil)
@@ -58,6 +60,7 @@ final class TunnelManager: ObservableObject {
     @Published private(set) var pendingReconnect: Bool = false
     @Published private(set) var connectedAt: Date?
     private var manager: NETunnelProviderManager?
+    private var lastTrafficAt: Date?
     private var statusObserver: AnyCancellable?
 
     private var didConnect: Bool = false
@@ -113,7 +116,7 @@ final class TunnelManager: ObservableObject {
                     configID: configuration.id.uuidString,
                     coreType: configuration.coreType,
                     dnsServers: AppState.shared.dnsServers,
-                    useZashboard: AppState.shared.useZashboardEnabled
+                    useZashboard: true
                 )
                 try m.connection.startVPNTunnel(options: payload.asStartOptions)
             } else {
@@ -215,7 +218,7 @@ final class TunnelManager: ObservableObject {
             configID: configuration.id.uuidString,
             coreType: configuration.coreType,
             dnsServers: AppState.shared.dnsServers,
-            useZashboard: AppState.shared.useZashboardEnabled
+            useZashboard: true
         ).asProviderConfiguration
         proto.includeAllNetworks = AppState.shared.tunnelIncludeAllNetworks
         proto.excludeLocalNetworks = !AppState.shared.tunnelIncludeLocalNetworks
@@ -397,10 +400,23 @@ final class TunnelManager: ObservableObject {
             let down = (json["down"] as? NSNumber)?.int64Value
                 ?? (json["down"] as? Int).map(Int64.init)
                 ?? 0
+            let now = Date()
+            var upSpeed: Int64 = 0
+            var downSpeed: Int64 = 0
+            if available, self.tunnelTraffic.available, let last = self.lastTrafficAt {
+                let dt = now.timeIntervalSince(last)
+                if dt > 0.2 {
+                    upSpeed = max(0, Int64(Double(up - self.tunnelTraffic.up) / dt))
+                    downSpeed = max(0, Int64(Double(down - self.tunnelTraffic.down) / dt))
+                }
+            }
+            if available { self.lastTrafficAt = now }
             self.tunnelTraffic = TunnelTrafficSnapshot(
                 available: available,
                 up: up,
                 down: down,
+                upSpeed: upSpeed,
+                downSpeed: downSpeed,
                 reason: json["reason"] as? String
             )
         }

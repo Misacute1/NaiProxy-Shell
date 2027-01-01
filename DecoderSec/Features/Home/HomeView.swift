@@ -55,7 +55,6 @@ struct HomeView: View {
 
                             secondaryStrip
 
-                            infoCard
                         }
                         .padding(18)
                         .brandPanel(cornerRadius: 28)
@@ -95,7 +94,7 @@ struct HomeView: View {
             .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
                 guard tunnel.status == .connected else { return }
                 metricsTick &+= 1
-                if metricsTick % 5 == 0 {
+                if metricsTick % 2 == 0 {
                     tunnel.refreshTraffic()
                 }
                 if metricsTick % 10 == 0 {
@@ -138,11 +137,11 @@ struct HomeView: View {
             )
             metricCell(
                 title: "↓ 下载",
-                value: trafficText(tunnel.tunnelTraffic.down, available: tunnel.tunnelTraffic.available)
+                value: speedText(tunnel.tunnelTraffic.downSpeed, total: tunnel.tunnelTraffic.down, available: tunnel.tunnelTraffic.available)
             )
             metricCell(
                 title: "↑ 上传",
-                value: trafficText(tunnel.tunnelTraffic.up, available: tunnel.tunnelTraffic.available)
+                value: speedText(tunnel.tunnelTraffic.upSpeed, total: tunnel.tunnelTraffic.up, available: tunnel.tunnelTraffic.available)
             )
         }
         .padding(.horizontal, 16)
@@ -185,6 +184,13 @@ struct HomeView: View {
     private func trafficText(_ bytes: Int64, available: Bool) -> String {
         guard available else { return "—" }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .binary)
+    }
+
+    private func speedText(_ speed: Int64, total: Int64, available: Bool) -> String {
+        guard available else { return "—" }
+        let s = ByteCountFormatter.string(fromByteCount: speed, countStyle: .binary)
+        let t = ByteCountFormatter.string(fromByteCount: total, countStyle: .binary)
+        return "\(s)/s · \(t)"
     }
 
     private var ambientBackground: some View {
@@ -362,24 +368,6 @@ struct HomeView: View {
     }
 
 
-    private var infoCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "sparkles")
-                    .foregroundStyle(Brand.Color.neon)
-                Text("使用提示")
-                    .font(Brand.Font.callout(14))
-                    .foregroundStyle(Brand.Color.primaryText)
-            }
-            Text("点上方配置可切换节点，内核可在 Xray、sing-box 与 mihomo 间切换；连接后到底部仪表盘页看实时流量。")
-                .font(Brand.Font.body(13))
-                .foregroundStyle(Brand.Color.secondaryText)
-                .lineSpacing(3)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .brandPanel(cornerRadius: 20)
-    }
 
     private func coreChip(_ core: CoreType) -> some View {
         let selected = store.selectedCore == core

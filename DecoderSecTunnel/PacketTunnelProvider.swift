@@ -252,19 +252,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard coreStarted else {
             return ["available": false, "reason": "core not running"]
         }
-        guard lastUseZashboard, lastCoreType != .xray else {
-            return [
-                "available": false,
-                "reason": lastCoreType == .xray
-                    ? "Xray has no traffic API in EverywhereCore"
-                    : "Enable Dashboard to expose Clash traffic",
-            ]
+        if lastCoreType == .xray || !lastUseZashboard {
+            return Self.interfaceTrafficPayload()
         }
 
         guard let url = URL(string: "http://127.0.0.1:9090/connections"),
               let data = try? Data(contentsOf: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return ["available": false, "reason": "Clash API unreachable"]
+            return Self.interfaceTrafficPayload()
         }
 
         let upload = (json["uploadTotal"] as? NSNumber)?.int64Value
@@ -350,5 +345,35 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             path.isConstrained,
             &err
         )
+    }
+}
+
+
+// MARK: - Interface byte counters (works for every core, incl. Xray)
+extension PacketTunnelProvider {
+    fileprivate static func interfaceTrafficPayload() -> [String: Any] {
+        var up: Int64 = 0
+        var down: Int64 = 0
+        var found = false
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else {
+            return ["available": false, "reason": "getifaddrs failed"]
+        }
+        defer { freeifaddrs(ifaddr) }
+        var ptr: UnsafeMutablePointer<ifaddrs>? = first
+        while let cur = ptr {
+            let name = String(cString: cur.pointee.ifa_name)
+            if name.hasPrefix("utun"), let addr = cur.pointee.ifa_addr,
+               addr.pointee.sa_family == UInt8(AF_LINK),
+               let dataPtr = cur.pointee.ifa_data {
+                let data = dataPtr.assumingMemoryBound(to: if_data.self).pointee
+                up += Int64(data.ifi_obytes)
+                down += Int64(data.ifi_ibytes)
+                found = true
+            }
+            ptr = cur.pointee.ifa_next
+        }
+        guard found else { return ["available": false, "reason": "no utun interface"] }
+        return ["available": true, "up": up, "down": down]
     }
 }
