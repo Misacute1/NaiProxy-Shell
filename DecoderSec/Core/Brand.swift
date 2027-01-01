@@ -17,12 +17,38 @@ enum Brand {
         /// Neon emerald from the mark.
         static let neon = SwiftUI.Color(red: 1.00, green: 0.37, blue: 0.64)
         static let neonDim = SwiftUI.Color(red: 0.88, green: 0.27, blue: 0.55)
-        static let void = SwiftUI.Color(red: 0.99, green: 0.97, blue: 0.98)
-        static let surface = SwiftUI.Color.white.opacity(0.72)
-        static let surfaceElevated = SwiftUI.Color.white.opacity(0.88)
-        static let hairline = SwiftUI.Color.white.opacity(0.85)
-        static let secondaryText = SwiftUI.Color(red: 0.54, green: 0.42, blue: 0.50)
-        static let primaryText = SwiftUI.Color(red: 0.20, green: 0.13, blue: 0.19)
+        static var void: SwiftUI.Color {
+            switch ThemeStore.shared.theme {
+            case .white: return SwiftUI.Color(red: 0.99, green: 0.97, blue: 0.98)
+            case .pink: return SwiftUI.Color(red: 1.00, green: 0.90, blue: 0.94)
+            case .black: return SwiftUI.Color(red: 0.05, green: 0.04, blue: 0.06)
+            }
+        }
+        static var surface: SwiftUI.Color {
+            ThemeStore.shared.theme == .black
+                ? SwiftUI.Color.white.opacity(0.12)
+                : SwiftUI.Color.white.opacity(0.72)
+        }
+        static var surfaceElevated: SwiftUI.Color {
+            ThemeStore.shared.theme == .black
+                ? SwiftUI.Color.white.opacity(0.18)
+                : SwiftUI.Color.white.opacity(0.88)
+        }
+        static var hairline: SwiftUI.Color {
+            ThemeStore.shared.theme == .black
+                ? SwiftUI.Color.white.opacity(0.25)
+                : SwiftUI.Color.white.opacity(0.85)
+        }
+        static var secondaryText: SwiftUI.Color {
+            ThemeStore.shared.theme == .black
+                ? SwiftUI.Color.white.opacity(0.65)
+                : SwiftUI.Color(red: 0.54, green: 0.42, blue: 0.50)
+        }
+        static var primaryText: SwiftUI.Color {
+            ThemeStore.shared.theme == .black
+                ? SwiftUI.Color.white
+                : SwiftUI.Color(red: 0.20, green: 0.13, blue: 0.19)
+        }
         static let danger = SwiftUI.Color(red: 1.0, green: 0.35, blue: 0.35)
     }
 
@@ -59,9 +85,10 @@ enum Brand {
 }
 
 struct BrandThemeModifier: ViewModifier {
+    @ObservedObject private var themeStore = ThemeStore.shared
     func body(content: Content) -> some View {
         content
-            .preferredColorScheme(.light)
+            .preferredColorScheme(ThemeStore.shared.theme == .black ? .dark : .light)
             .tint(Brand.Color.neon)
             .background(
                 ZStack {

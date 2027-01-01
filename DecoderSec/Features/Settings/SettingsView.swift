@@ -14,6 +14,7 @@ struct SettingsView: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @State private var hwidCopied = false
     @ObservedObject private var backgroundStore = BackgroundStore.shared
+    @ObservedObject private var themeStore = ThemeStore.shared
 
     var body: some View {
         NavigationView {
@@ -39,6 +40,12 @@ struct SettingsView: View {
                 }
 
                 Section("外观") {
+                    Picker("主题", selection: $themeStore.theme) {
+                        ForEach(AppTheme.allCases) { t in
+                            Text(t.label).tag(t)
+                        }
+                    }
+                    .pickerStyle(.segmented)
                     if #available(iOS 16.0, *) {
                         BackgroundPickerButton()
                     }

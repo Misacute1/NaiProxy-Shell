@@ -14,6 +14,7 @@ struct HomeView: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @EnvironmentObject private var store: ConfigurationStore
     @ObservedObject private var backgroundStore = BackgroundStore.shared
+    @ObservedObject private var themeStore = ThemeStore.shared
     @State private var coreSwitchBlocked = false
     @State private var pulse = false
     @State private var showSubscribe = false
@@ -28,7 +29,7 @@ struct HomeView: View {
                         .resizable()
                         .scaledToFill()
                         .ignoresSafeArea()
-                    Rectangle().fill(.ultraThinMaterial).opacity(0.82).ignoresSafeArea()
+                    Rectangle().fill(themeStore.theme == .black ? AnyShapeStyle(SwiftUI.Color.black.opacity(0.45)) : AnyShapeStyle(.ultraThinMaterial)).opacity(themeStore.theme == .black ? 1 : 0.82).ignoresSafeArea()
                 } else {
                     Brand.Color.void.ignoresSafeArea()
                     ambientBackground
