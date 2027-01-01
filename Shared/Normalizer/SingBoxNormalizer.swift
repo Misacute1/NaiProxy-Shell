@@ -159,13 +159,18 @@ extension SingBoxNormalizer {
             "outbounds": proxyTags, "default": preferred,
         ], at: 0)
         root["outbounds"] = converted
+        let decoderMode = (root["decoderMode"] as? String) ?? "global"
+        root.removeValue(forKey: "decoderMode")
         root.removeValue(forKey: "routing")
         var route = (root["route"] as? [String: Any]) ?? [:]
-        route["final"] = "proxy-select"
+        route["final"] = decoderMode == "direct" ? "direct" : "proxy-select"
         route["auto_detect_interface"] = true
-        if route["rules"] == nil {
-            route["rules"] = [["protocol": "dns", "outbound": "dns-out"]]
+        var singRules: [[String: Any]] = [["protocol": "dns", "outbound": "dns-out"]]
+        if decoderMode == "rule" {
+            singRules.append(["ip_is_private": true, "outbound": "direct"])
+            singRules.append(["domain_suffix": [".cn"], "outbound": "direct"])
         }
+        route["rules"] = singRules
         root["route"] = route
         if root["dns"] == nil {
             root["dns"] = [

@@ -27,3 +27,25 @@ final class ThemeStore: ObservableObject {
         glassOpacity = saved ?? 0.82
     }
 }
+
+enum ProxyMode: String, CaseIterable, Identifiable {
+    case rule, global, direct
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .rule: return "规则"
+        case .global: return "全局"
+        case .direct: return "直连"
+        }
+    }
+}
+
+final class ProxyModeStore: ObservableObject {
+    static let shared = ProxyModeStore()
+    @Published var mode: ProxyMode {
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "decoder.proxyMode") }
+    }
+    private init() {
+        mode = ProxyMode(rawValue: UserDefaults.standard.string(forKey: "decoder.proxyMode") ?? "") ?? .global
+    }
+}

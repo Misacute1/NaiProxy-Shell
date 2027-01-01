@@ -15,6 +15,7 @@ struct HomeView: View {
     @EnvironmentObject private var store: ConfigurationStore
     @ObservedObject private var backgroundStore = BackgroundStore.shared
     @ObservedObject private var themeStore = ThemeStore.shared
+    @ObservedObject private var modeStore = ProxyModeStore.shared
     @State private var coreSwitchBlocked = false
     @State private var pulse = false
     @State private var showSubscribe = false
@@ -364,6 +365,13 @@ struct HomeView: View {
                     coreChip(core)
                 }
             }
+
+            Picker("代理模式", selection: $modeStore.mode) {
+                ForEach(ProxyMode.allCases) { m in
+                    Text(m.label).tag(m)
+                }
+            }
+            .pickerStyle(.segmented)
 
         }
     }

@@ -176,10 +176,32 @@ final class TunnelManager: ObservableObject {
     }
 
     func effectiveContent(for configuration: Configuration) -> String {
-        if configuration.coreType == .xray || configuration.coreType == .singbox {
-            return XrayNodeSelection.applySelection(to: configuration.content, configID: configuration.id)
+        let mode = ProxyModeStore.shared.mode
+        if configuration.coreType == .mihomo {
+            var lines = configuration.content.components(separatedBy: .newlines)
+            lines.removeAll { $0.hasPrefix("mode:") }
+            lines.insert("mode: \(mode.rawValue)", at: 0)
+            return lines.joined(separator: "\n")
         }
-        return configuration.content
+        var content = XrayNodeSelection.applySelection(to: configuration.content, configID: configuration.id)
+        if mode != .rule,
+           var root = try? JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any] {
+            root["decoderMode"] = mode.rawValue
+            if configuration.coreType == .xray {
+                var routing = (root["routing"] as? [String: Any]) ?? [:]
+                routing["rules"] = [[
+                    "type": "field",
+                    "outboundTag": mode == .direct ? "direct" : (XrayNodeSelection.selectedTag(for: configuration.id) ?? "proxy"),
+                    "network": "tcp,udp",
+                ]]
+                root["routing"] = routing
+            }
+            if let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]),
+               let out = String(data: data, encoding: .utf8) {
+                content = out
+            }
+        }
+        return content
     }
 
     func refreshCoreStatus(retries: Int = 1) {
