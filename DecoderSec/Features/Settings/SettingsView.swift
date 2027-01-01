@@ -5,6 +5,7 @@
 //  Created by NodePassProject on 5/2/26.
 //
 
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -12,6 +13,8 @@ struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var tunnel: TunnelManager
     @State private var hwidCopied = false
+    @ObservedObject private var backgroundStore = BackgroundStore.shared
+    @State private var bgPickerItem: PhotosPickerItem?
 
     var body: some View {
         NavigationView {
@@ -34,6 +37,21 @@ struct SettingsView: View {
                     }
                     .padding(.vertical, 4)
                     .listRowBackground(Brand.Color.surface)
+                }
+
+                Section("外观") {
+                    if #available(iOS 16.0, *) {
+                        PhotosPicker(selection: $bgPickerItem, matching: .images) {
+                            Label("更换背景", systemImage: "photo.on.rectangle")
+                        }
+                    }
+                    if backgroundStore.image != nil {
+                        Button(role: .destructive) {
+                            backgroundStore.clear()
+                        } label: {
+                            Label("恢复默认背景", systemImage: "arrow.counterclockwise")
+                        }
+                    }
                 }
 
                 Section(String(localized: "VPN")) {
@@ -124,6 +142,14 @@ struct SettingsView: View {
             .background(Brand.Color.void)
             .navigationTitle(String(localized: "Settings"))
             .modifier(HideScrollBackgroundIfAvailable())
+            .onChange(of: bgPickerItem) { item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        await MainActor.run { backgroundStore.setImage(from: data) }
+                    }
+                }
+            }
             .onChange(of: appState.alwaysOnEnabled) { newValue in
                 Task { await tunnel.applyAlwaysOn(newValue) }
             }

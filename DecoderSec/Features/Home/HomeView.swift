@@ -13,6 +13,7 @@ struct HomeView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var tunnel: TunnelManager
     @EnvironmentObject private var store: ConfigurationStore
+    @ObservedObject private var backgroundStore = BackgroundStore.shared
     @State private var coreSwitchBlocked = false
     @State private var pulse = false
     @State private var showSubscribe = false
@@ -22,8 +23,16 @@ struct HomeView: View {
     var body: some View {
         NavigationView {
             ZStack {
-                Brand.Color.void.ignoresSafeArea()
-                ambientBackground
+                if let bg = backgroundStore.image {
+                    Image(uiImage: bg)
+                        .resizable()
+                        .scaledToFill()
+                        .ignoresSafeArea()
+                    SwiftUI.Color.white.opacity(0.28).ignoresSafeArea()
+                } else {
+                    Brand.Color.void.ignoresSafeArea()
+                    ambientBackground
+                }
 
                 ScrollView {
                     VStack(spacing: 0) {
