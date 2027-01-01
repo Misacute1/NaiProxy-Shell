@@ -77,7 +77,6 @@ struct ConfigurationsView: View {
             }
         }
         .listStyle(.plain)
-        .scrollContentBackground(.hidden)
         .background(Brand.Color.void)
         .overlay {
             if store.configurationsForSelectedCore.isEmpty {

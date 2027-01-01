@@ -61,7 +61,6 @@ struct NodePickerView: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
         }
-        .scrollContentBackground(.hidden)
         .background(Brand.Color.void)
         .navigationTitle("选择节点")
         .navigationBarTitleDisplayMode(.inline)
