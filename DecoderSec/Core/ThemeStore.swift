@@ -39,6 +39,9 @@ struct RGBColor: Codable, Equatable {
         return RGBColor(Double(rr), Double(gg), Double(bb))
     }
     func darkened(_ f: Double = 0.82) -> RGBColor { RGBColor(r * f, g * f, b * f) }
+    func mixed(with o: RGBColor, _ f: Double) -> RGBColor {
+        RGBColor(r + (o.r - r) * f, g + (o.g - g) * f, b + (o.b - b) * f)
+    }
     func lightened(_ f: Double = 0.55) -> RGBColor {
         RGBColor(r + (1 - r) * f, g + (1 - g) * f, b + (1 - b) * f)
     }

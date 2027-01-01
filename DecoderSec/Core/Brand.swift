@@ -18,10 +18,10 @@ enum Brand {
         static var neon: SwiftUI.Color { PaletteStore.shared.palette.accent.color }
         static var neonDim: SwiftUI.Color { PaletteStore.shared.palette.accent.darkened().color }
         static var void: SwiftUI.Color { PaletteStore.shared.palette.primary.lightened(0.78).color }
-        static var surface: SwiftUI.Color { SwiftUI.Color.white.opacity(0.72) }
-        static var surfaceElevated: SwiftUI.Color { SwiftUI.Color.white.opacity(0.88) }
-        static var hairline: SwiftUI.Color { SwiftUI.Color.white.opacity(0.85) }
-        static var secondaryText: SwiftUI.Color { SwiftUI.Color(red: 0.54, green: 0.42, blue: 0.50) }
+        static var surface: SwiftUI.Color { PaletteStore.shared.palette.primary.lightened(0.72).color.opacity(0.72) }
+        static var surfaceElevated: SwiftUI.Color { PaletteStore.shared.palette.primary.lightened(0.82).color.opacity(0.88) }
+        static var hairline: SwiftUI.Color { PaletteStore.shared.palette.accent.color.opacity(0.35) }
+        static var secondaryText: SwiftUI.Color { PaletteStore.shared.palette.accent.darkened(0.62).mixed(with: RGBColor(0.45,0.42,0.45), 0.45).color }
         static var primaryText: SwiftUI.Color { SwiftUI.Color(red: 0.20, green: 0.13, blue: 0.19) }
         static let danger = SwiftUI.Color(red: 1.0, green: 0.35, blue: 0.35)
     }
@@ -47,11 +47,14 @@ enum Brand {
     struct PanelBackground: View {
         var cornerRadius: CGFloat = 14
         @ObservedObject private var themeStore = ThemeStore.shared
+        @ObservedObject private var paletteStore = PaletteStore.shared
 
         var body: some View {
             ZStack {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(Brand.Color.surface.opacity(themeStore.glassOpacity))
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(paletteStore.palette.primary.color.opacity(0.16 * themeStore.glassOpacity))
                 if #available(iOS 26.0, *) {
                     SwiftUI.Color.clear.glassEffect(.clear, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 }
