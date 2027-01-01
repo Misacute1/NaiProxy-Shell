@@ -27,7 +27,11 @@ struct ConfigurationsView: View {
         List {
             ForEach(store.configurationsForSelectedCore) { config in
                 NavigationLink {
-                    ConfigEditorScreen(configuration: config)
+                    if XrayNodeCatalog.nodes(from: config.content).count > 1 {
+                        NodePickerView(configuration: config)
+                    } else {
+                        ConfigEditorScreen(configuration: config)
+                    }
                 } label: {
                     row(for: config)
                 }
@@ -38,7 +42,7 @@ struct ConfigurationsView: View {
                         Label(String(localized: "Connect"), systemImage: "bolt.fill")
                     }
                     .tint(.mint)
-                    if config.coreType == .xray, XrayNodeCatalog.nodes(from: config.content).count > 1 {
+                    if XrayNodeCatalog.nodes(from: config.content).count > 1 {
                         Button {
                             pendingNodeConfig = config
                         } label: {

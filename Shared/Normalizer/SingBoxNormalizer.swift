@@ -148,9 +148,15 @@ extension SingBoxNormalizer {
             converted.append(["type": "dns", "tag": "dns-out"])
         }
         // Selector so dashboard can switch nodes; route final points at it.
+        var preferred = proxyTags[0]
+        if let rules = (root["routing"] as? [String: Any])?["rules"] as? [[String: Any]] {
+            for rule in rules {
+                if let t = rule["outboundTag"] as? String, proxyTags.contains(t) { preferred = t; break }
+            }
+        }
         converted.insert([
             "type": "selector", "tag": "proxy-select",
-            "outbounds": proxyTags, "default": proxyTags[0],
+            "outbounds": proxyTags, "default": preferred,
         ], at: 0)
         root["outbounds"] = converted
         root.removeValue(forKey: "routing")

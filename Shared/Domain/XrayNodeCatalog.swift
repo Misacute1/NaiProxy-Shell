@@ -26,8 +26,11 @@ enum XrayNodeCatalog {
             if lower == "direct" || lower == "block" || lower == "dns_out" || lower == "dns-out" { return nil }
             let proto = (item["protocol"] as? String)?.lowercased() ?? ""
             if proto == "freedom" || proto == "blackhole" { return nil }
+            let settings = item["settings"] as? [String: Any]
             let remark = (item["remark"] as? String)
-                ?? (item["settings"] as? [String: Any])?["address"] as? String
+                ?? ((settings?["vnext"] as? [[String: Any]])?.first?["address"] as? String)
+                ?? ((settings?["servers"] as? [[String: Any]])?.first?["address"] as? String)
+                ?? (item["server"] as? String)
             let name = remark.map { "\($0) (\(tag))" } ?? tag
             return XrayNode(tag: tag, displayName: name, proto: proto.isEmpty ? nil : proto)
         }

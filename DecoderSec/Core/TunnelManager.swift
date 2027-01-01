@@ -101,7 +101,7 @@ final class TunnelManager: ObservableObject {
                 coreRunning = false
                 lastError = nil
                 let m = try await ensureManager(configuration: configuration)
-                if configuration.coreType == .xray {
+                if configuration.coreType == .xray || configuration.coreType == .singbox {
                     let configJSON = effectiveContent(for: configuration)
                     let geoDir = EVCore.resourcesURL(for: .xray)
                     Task.detached(priority: .utility) {
@@ -173,7 +173,7 @@ final class TunnelManager: ObservableObject {
     }
 
     func effectiveContent(for configuration: Configuration) -> String {
-        if configuration.coreType == .xray {
+        if configuration.coreType == .xray || configuration.coreType == .singbox {
             return XrayNodeSelection.applySelection(to: configuration.content, configID: configuration.id)
         }
         return configuration.content

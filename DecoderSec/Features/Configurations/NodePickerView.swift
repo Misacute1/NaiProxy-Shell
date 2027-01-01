@@ -47,12 +47,29 @@ struct NodePickerView: View {
                 }
             }
         }
-        .navigationTitle(String(localized: "Servers"))
+        .navigationTitle("选择节点")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(String(localized: "Done")) { dismiss() }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Menu {
+                    NavigationLink {
+                        ConfigEditorScreen(configuration: configuration)
+                    } label: {
+                        Label("编辑 JSON", systemImage: "doc.text")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
             }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("完成") { dismiss() }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            Text("点选节点后，断开重连生效。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 8)
         }
     }
 }
