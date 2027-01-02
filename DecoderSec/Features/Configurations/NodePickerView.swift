@@ -10,6 +10,9 @@ import UIKit
 struct NodePickerView: View {
     let configuration: Configuration
     var isSheet: Bool = false
+    /// Embedded in the 节点选取 tab: no nav chrome / own
+    /// background, the tab provides title + wallpaper.
+    var embedded: Bool = false
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var tunnel: TunnelManager
     @EnvironmentObject private var store: ConfigurationStore
@@ -19,9 +22,10 @@ struct NodePickerView: View {
     // re-hashing a 100+ node subscription each time is wasted work.
     @State private var allNodes: [XrayNode]
 
-    init(configuration: Configuration, isSheet: Bool = false) {
+    init(configuration: Configuration, isSheet: Bool = false, embedded: Bool = false) {
         self.configuration = configuration
         self.isSheet = isSheet
+        self.embedded = embedded
         _selectedTag = State(initialValue: XrayNodeSelection.validTag(for: configuration.id, content: configuration.content)
             ?? "proxy")
         _allNodes = State(initialValue: XrayNodeCatalog.nodes(from: configuration.content))
@@ -113,31 +117,25 @@ struct NodePickerView: View {
                                 .transition(.scale.combined(with: .opacity))
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 12)
+                    .interactiveGlass(cornerRadius: 14)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(selectedTag == node.tag
+                                    ? Brand.Color.neon.opacity(0.85)
+                                    : SwiftUI.Color.white.opacity(0.45),
+                                    lineWidth: selectedTag == node.tag ? 1.4 : 0.8)
+                    )
                 }
+                .buttonStyle(.plain)
                 .id(node.tag)
                 .accessibilityAddTraits(selectedTag == node.tag ? .isSelected : [])
                 .accessibilityLabel(selectedTag == node.tag ? "\(node.displayName)，当前节点" : node.displayName)
                 .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selectedTag)
                 .listRowSeparatorTint(Brand.Color.hairline)
-                .listRowBackground(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(selectedTag == node.tag
-                            ? Brand.Color.neon.opacity(0.14)
-                            : Brand.Color.surface.opacity(0.55))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(
-                                    LinearGradient(
-                                        colors: selectedTag == node.tag
-                                            ? [Brand.Color.neon.opacity(0.65), Brand.Color.neon.opacity(0.25)]
-                                            : [SwiftUI.Color.white.opacity(0.45), SwiftUI.Color.white.opacity(0.2)],
-                                        startPoint: .topLeading, endPoint: .bottomTrailing),
-                                    lineWidth: 0.8)
-                        )
-                        .padding(.vertical, 2)
-                        .padding(.horizontal, 4)
-                )
+                .listRowBackground(SwiftUI.Color.clear)
+                .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
             }
         }
         .overlay {
@@ -164,8 +162,8 @@ struct NodePickerView: View {
                                 .foregroundStyle(Brand.Color.neon)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 6)
-                                .background(Brand.Color.neon.opacity(0.12), in: Capsule())
-                                .overlay(Capsule().stroke(Brand.Color.neon.opacity(0.35), lineWidth: 0.8))
+                                .interactiveGlassCapsule()
+                                .overlay(Capsule().stroke(Brand.Color.neon.opacity(0.45), lineWidth: 0.8))
                         }
                     }
                 }
@@ -175,9 +173,10 @@ struct NodePickerView: View {
         }
         .searchable(text: $searchText, prompt: "搜索节点")
         .scrollContentBackgroundIfAvailable()
-        .background(Brand.Color.void.ignoresSafeArea())
-        .navigationTitle("选择节点")
+        .background(embedded ? SwiftUI.Color.clear : Brand.Color.void.ignoresSafeArea())
+        .navigationTitle(embedded ? "" : "选择节点")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarHidden(embedded)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
@@ -211,7 +210,7 @@ struct NodePickerView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .background(SwiftUI.Color.white.opacity(0.62), in: Capsule())
+            .interactiveGlassCapsule()
             .overlay(
                 Capsule().stroke(
                     LinearGradient(colors: [Brand.Color.neon.opacity(0.55), Brand.Color.hairline],

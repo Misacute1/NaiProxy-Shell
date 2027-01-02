@@ -174,11 +174,11 @@ struct ConfigurationsView: View {
                         .foregroundStyle(Brand.Color.neon)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .interactiveGlassCapsule()
                         .overlay(Capsule().stroke(Brand.Color.neon.opacity(0.45), lineWidth: 1))
                 }
                 .padding(20)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+                .brandPanel(cornerRadius: 20)
             } else {
                 emptyOverlay
             }

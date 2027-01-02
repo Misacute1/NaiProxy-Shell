@@ -33,7 +33,6 @@ struct HomeView: View {
                         .resizable()
                         .scaledToFill()
                         .ignoresSafeArea()
-                    Rectangle().fill(.ultraThinMaterial).opacity(themeStore.glassOpacity).ignoresSafeArea()
                 } else {
                     Brand.Color.void.ignoresSafeArea()
                     ambientBackground
@@ -332,7 +331,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(Capsule().fill(SwiftUI.Color.white.opacity(0.62)))
+        .interactiveGlassCapsule()
         .overlay(Capsule().stroke(Brand.Color.hairline, lineWidth: 1))
     }
 
@@ -352,18 +351,12 @@ struct HomeView: View {
             } label: {
                 Text("添加订阅")
                     .font(Brand.Font.display(16))
-                    .foregroundStyle(SwiftUI.Color.white)
+                    .foregroundStyle(Brand.Color.neonDim)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
-                    .background(
-                        LinearGradient(
-                            colors: [Brand.Color.neon, Brand.Color.neonDim],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    )
-                    .neonGlow(radius: 14, opacity: 0.4)
+                    .interactiveGlass(cornerRadius: 16)
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Brand.Color.neon.opacity(0.55), lineWidth: 1))
             }
             .buttonStyle(.plain)
 
@@ -389,35 +382,28 @@ struct HomeView: View {
         } label: {
             HStack(spacing: 8) {
                 if tunnel.status == .connecting || tunnel.status == .reasserting || tunnel.status == .disconnecting {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(Brand.Color.neon)
                 } else {
                     Image(systemName: tunnel.status.isActive ? "power" : "bolt.fill")
                         .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Brand.Color.neon)
                         .frame(width: 28, height: 28)
-                        .background(SwiftUI.Color.white.opacity(0.22), in: Circle())
-                        .overlay(Circle().stroke(SwiftUI.Color.white.opacity(0.45), lineWidth: 0.8))
+                        .interactiveGlassCapsule()
+                        .overlay(Circle().stroke(Brand.Color.neon.opacity(0.45), lineWidth: 0.8))
                 }
                 Text(connectTitle)
                     .font(Brand.Font.display(17))
                     .tracking(0.6)
             }
-                .foregroundStyle(SwiftUI.Color.white)
+                .foregroundStyle(Brand.Color.primaryText)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 18)
-                .background(
-                    LinearGradient(
-                        colors: [Brand.Color.neon, Brand.Color.neonDim],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-                )
+                .interactiveGlass(cornerRadius: 20)
                 .overlay(
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .stroke(LinearGradient(colors: [SwiftUI.Color.white.opacity(0.75), SwiftUI.Color.white.opacity(0.08)],
-                                               startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                        .stroke(LinearGradient(colors: [Brand.Color.neon.opacity(0.75), SwiftUI.Color.white.opacity(0.25)],
+                                               startPoint: .top, endPoint: .bottom), lineWidth: 1.2)
                 )
-                .neonGlow(radius: 14, opacity: isToggleDisabled ? 0.12 : 0.42)
         }
         .buttonStyle(PressScaleButtonStyle())
         .animation(.easeInOut(duration: 0.3), value: tunnel.status)
@@ -475,17 +461,73 @@ struct HomeView: View {
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: store.selectedCore)
 
-            Picker("代理模式", selection: modeBinding) {
-                ForEach(ProxyMode.allCases) { m in
-                    Text(m.label).tag(m)
-                }
-            }
-            .pickerStyle(.segmented)
+            proxyRulesSection
 
         }
     }
 
 
+
+    /// 代理规则（夜夜定版放第一页）：规则/全局/直连醒目切换，
+    /// 全透明 interactive 玻璃按钮，选中态霓虹描边。
+    private var proxyRulesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "list.bullet.rectangle")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Brand.Color.neon)
+                Text("代理规则")
+                    .font(Brand.Font.display(15))
+                    .foregroundStyle(Brand.Color.primaryText)
+                Spacer()
+                Text(modeStore.mode.label)
+                    .font(Brand.Font.mono(11, weight: .semibold))
+                    .foregroundStyle(Brand.Color.neon)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .interactiveGlassCapsule()
+                    .overlay(Capsule().stroke(Brand.Color.neon.opacity(0.4), lineWidth: 0.8))
+            }
+            HStack(spacing: 8) {
+                ForEach(ProxyMode.allCases) { m in
+                    Button {
+                        guard m != modeStore.mode else { return }
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        modeBinding.wrappedValue = m
+                    } label: {
+                        Text(m.label)
+                            .font(Brand.Font.callout(14))
+                            .foregroundStyle(modeStore.mode == m
+                                             ? Brand.Color.neonDim : Brand.Color.secondaryText)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .interactiveGlass(cornerRadius: 12)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(modeStore.mode == m
+                                            ? Brand.Color.neon.opacity(0.85) : Brand.Color.hairline,
+                                            lineWidth: modeStore.mode == m ? 1.4 : 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Text(modeDescription)
+                .font(Brand.Font.mono(11))
+                .foregroundStyle(Brand.Color.secondaryText)
+        }
+        .padding(16)
+        .brandPanel(cornerRadius: 20)
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: modeStore.mode)
+    }
+
+    private var modeDescription: String {
+        switch modeStore.mode {
+        case .rule: return "规则：国内与私网直连，其余走代理"
+        case .global: return "全局：全部流量走代理"
+        case .direct: return "直连：全部流量不走代理"
+        }
+    }
 
     private func coreChip(_ core: CoreType) -> some View {
         let selected = store.selectedCore == core
@@ -500,24 +542,16 @@ struct HomeView: View {
         } label: {
             Text(core.displayName)
                 .font(Brand.Font.mono(11, weight: .semibold))
-                .foregroundStyle(selected ? SwiftUI.Color.white : Brand.Color.secondaryText)
+                .foregroundStyle(selected ? Brand.Color.neonDim : Brand.Color.secondaryText)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity)
-                .background(
-                    selected
-                        ? AnyShapeStyle(LinearGradient(
-                            colors: [Brand.Color.neon, Brand.Color.neonDim],
-                            startPoint: .topLeading, endPoint: .bottomTrailing))
-                        : AnyShapeStyle(Brand.Color.surface),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                )
+                .interactiveGlass(cornerRadius: 12)
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(selected ? SwiftUI.Color.white.opacity(0.55) : Brand.Color.hairline, lineWidth: 1)
+                        .stroke(selected ? Brand.Color.neon.opacity(0.85) : Brand.Color.hairline,
+                                lineWidth: selected ? 1.4 : 1)
                 )
-                .shadow(color: selected ? Brand.Color.neon.opacity(0.35) : .clear,
-                        radius: 8, x: 0, y: 4)
         }
         .buttonStyle(.plain)
     }

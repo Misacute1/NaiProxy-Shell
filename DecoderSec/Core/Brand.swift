@@ -43,28 +43,25 @@ enum Brand {
         }
     }
 
-    /// Solid brand panel surface (glass hooks land when we adopt iOS 26-only chrome).
+    /// Fully transparent liquid glass (夜夜定版「我要全透明」):
+    /// clear glass only — no white veil / frosted fill covering
+    /// the wallpaper. Pre-iOS 26 falls back to a whisper of
+    /// white so the shape still reads.
     struct PanelBackground: View {
         var cornerRadius: CGFloat = 14
-        @ObservedObject private var themeStore = ThemeStore.shared
-        @ObservedObject private var paletteStore = PaletteStore.shared
 
         var body: some View {
             ZStack {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(SwiftUI.Color.white.opacity(0.52 * themeStore.glassOpacity))
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(paletteStore.palette.primary.color.opacity(0.22 * themeStore.glassOpacity))
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(LinearGradient(colors: [SwiftUI.Color.white.opacity(0.62 * themeStore.glassOpacity), SwiftUI.Color.white.opacity(0.04 * themeStore.glassOpacity)],
-                                         startPoint: .top, endPoint: .bottom))
-                // Specular top edge — the liquid-glass highlight line.
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(LinearGradient(colors: [SwiftUI.Color.white.opacity(0.95 * (0.35 + 0.65 * themeStore.glassOpacity)), SwiftUI.Color.white.opacity(0.10)],
-                                           startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 if #available(iOS 26.0, *) {
                     SwiftUI.Color.clear.glassEffect(.clear, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                } else {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(SwiftUI.Color.white.opacity(0.10))
                 }
+                // Specular top edge — the liquid-glass highlight line.
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(LinearGradient(colors: [SwiftUI.Color.white.opacity(0.85), SwiftUI.Color.white.opacity(0.10)],
+                                           startPoint: .top, endPoint: .bottom), lineWidth: 1)
             }
         }
     }
@@ -100,6 +97,18 @@ extension View {
         modifier(BrandThemeModifier())
     }
 
+    /// Interactive clear liquid glass for buttons/capsules:
+    /// press gives the liquid-glass interaction feedback
+    /// (夜夜定版「按钮全透明液态玻璃 + 交互效果」), not a
+    /// static translucent fill.
+    func interactiveGlass(cornerRadius: CGFloat = 16) -> some View {
+        modifier(InteractiveGlassModifier(shape: .rounded(cornerRadius)))
+    }
+
+    func interactiveGlassCapsule() -> some View {
+        modifier(InteractiveGlassModifier(shape: .capsule))
+    }
+
     func brandPanel(cornerRadius: CGFloat = 14) -> some View {
         self
             .background(Brand.PanelBackground(cornerRadius: cornerRadius))
@@ -126,5 +135,31 @@ struct NeonGlow: ViewModifier {
 extension View {
     func neonGlow(radius: CGFloat = 12, opacity: Double = 0.4) -> some View {
         modifier(NeonGlow(radius: radius, opacity: opacity))
+    }
+}
+
+
+struct InteractiveGlassModifier: ViewModifier {
+    enum ShapeKind { case rounded(CGFloat), capsule }
+    var shape: ShapeKind
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            switch shape {
+            case .rounded(let radius):
+                content.glassEffect(.clear.interactive(),
+                                    in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            case .capsule:
+                content.glassEffect(.clear.interactive(), in: Capsule())
+            }
+        } else {
+            switch shape {
+            case .rounded(let radius):
+                content.background(SwiftUI.Color.white.opacity(0.12),
+                                   in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            case .capsule:
+                content.background(SwiftUI.Color.white.opacity(0.12), in: Capsule())
+            }
+        }
     }
 }
