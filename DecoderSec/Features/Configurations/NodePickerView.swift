@@ -3,6 +3,7 @@
 //  DecoderSec
 //
 
+import NetworkExtension
 import SwiftUI
 
 struct NodePickerView: View {
