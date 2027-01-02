@@ -30,6 +30,10 @@ struct ContentView: View {
                 SettingsView()
                     .tabItem { Label("设置", systemImage: "slider.horizontal.3") }
             }
+            // Appearance proxy only styles bars created after it is
+            // set; tint makes the selected tab follow Monet changes
+            // on the already-visible bar immediately.
+            .tint(paletteStore.palette.accent.color)
 
         }
         .onAppear { Self.applyGlassTabBar() }
@@ -210,15 +214,17 @@ private struct DashboardTabView: View {
     }
 
     private var nodeCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        // Resolve once per render; currentNode was evaluated twice.
+        let node = currentNode
+        return VStack(alignment: .leading, spacing: 8) {
             Text("当前节点")
                 .font(Brand.Font.mono(11))
                 .foregroundStyle(Brand.Color.secondaryText)
-            Text(currentNode?.displayName ?? "未选择")
+            Text(node?.displayName ?? "未选择")
                 .font(Brand.Font.body(17))
                 .foregroundStyle(Brand.Color.primaryText)
                 .lineLimit(2)
-            if let address = currentNode?.address, address != currentNode?.displayName {
+            if let address = node?.address, address != node?.displayName {
                 Text(address)
                     .font(Brand.Font.mono(11))
                     .foregroundStyle(Brand.Color.secondaryText)

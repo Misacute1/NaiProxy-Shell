@@ -11,6 +11,7 @@ import UIKit
 
 struct LogConsoleView: View {
     @EnvironmentObject private var tunnel: TunnelManager
+    @Environment(\.scenePhase) private var scenePhase
     @State private var autoRefresh = true
     @State private var timer: Timer?
 
@@ -75,6 +76,10 @@ struct LogConsoleView: View {
         }
         .onChange(of: autoRefresh) { _ in
             restartTimer()
+        }
+        .onChange(of: scenePhase) { phase in
+            // Don't keep polling the tunnel IPC every 1.5s in background.
+            if phase == .active { restartTimer() } else { timer?.invalidate(); timer = nil }
         }
     }
 

@@ -197,9 +197,12 @@ final class TunnelManager: ObservableObject {
         let mode = ProxyModeStore.shared.mode
         if configuration.coreType == .mihomo {
             var lines = configuration.content.components(separatedBy: .newlines)
-            lines.removeAll {
-                let t = $0.trimmingCharacters(in: .whitespaces)
-                return t.hasPrefix("mode:") || t.hasPrefix("mode :")
+            // Only strip the top-level mode: key. Trimming first also
+            // deleted nested mode: lines (dns / proxy-group options),
+            // silently corrupting the user's mihomo config.
+            lines.removeAll { line in
+                guard let first = line.first, !first.isWhitespace else { return false }
+                return line.hasPrefix("mode:") || line.hasPrefix("mode :")
             }
             lines.insert("mode: \(mode.rawValue)", at: 0)
             return lines.joined(separator: "\n")

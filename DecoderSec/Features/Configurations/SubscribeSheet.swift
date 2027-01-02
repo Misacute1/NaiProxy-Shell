@@ -30,6 +30,17 @@ struct SubscribeSheet: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
+                    .overlay(alignment: .trailing) {
+                        if !raw.isEmpty {
+                            Button { raw = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(Brand.Color.secondaryText)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.trailing, 12)
+                            .accessibilityLabel("清空")
+                        }
+                    }
 
                 if let localError {
                     Text(localError)

@@ -187,8 +187,13 @@ final class ConfigurationStore: ObservableObject {
         guard context.hasChanges else { return }
         do {
             try context.save()
+            if storeError != nil { storeError = nil }
         } catch {
+            // Surface it: silently logging meant the UI showed the
+            // change as saved while it was lost on next launch.
             NSLog("ConfigurationStore: save failed: \(error)")
+            storeError = "保存失败：\(error.localizedDescription)"
+            context.rollback()
         }
     }
 

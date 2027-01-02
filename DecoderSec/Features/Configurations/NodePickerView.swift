@@ -31,6 +31,7 @@ struct NodePickerView: View {
         return all.filter {
             $0.displayName.lowercased().contains(q)
                 || ($0.address?.lowercased().contains(q) ?? false)
+                || ($0.proto?.lowercased().contains(q) ?? false)
         }
     }
 
@@ -77,6 +78,7 @@ struct NodePickerView: View {
                     }
                     .padding(.vertical, 4)
                 }
+                .accessibilityAddTraits(selectedTag == node.tag ? .isSelected : [])
                 .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selectedTag)
                 .listRowSeparatorTint(Brand.Color.hairline)
                 .listRowBackground(

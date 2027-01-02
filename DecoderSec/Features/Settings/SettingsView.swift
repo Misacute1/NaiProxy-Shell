@@ -73,6 +73,8 @@ struct SettingsView: View {
                                     .stroke(paletteStore.presetID == preset.id ? preset.palette.accent.color : Color.clear, lineWidth: 1.5))
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("莫奈预设 \(preset.label)")
+                            .accessibilityAddTraits(paletteStore.presetID == preset.id ? .isSelected : [])
                         }
                     }
                     // 手动微调强调色，实时预览
@@ -92,9 +94,10 @@ struct SettingsView: View {
                             Text("全局透明度")
                             Spacer()
                             Text("\(Int(themeStore.glassOpacity * 100))%")
+                                .font(.body.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        Slider(value: $themeStore.glassOpacity, in: 0.15...1.0)
+                        Slider(value: $themeStore.glassOpacity, in: 0.15...1.0, step: 0.01)
                     }
                     if #available(iOS 16.0, *) {
                         BackgroundPickerButton()
