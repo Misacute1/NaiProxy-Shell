@@ -86,6 +86,19 @@ enum SubscriptionImporter {
 
         let parsed = try parseBody(text, fallbackName: derivedName(from: url))
         var result = parsed
+        // Shadowrocket group name / traffic subtitle come from these
+        // headers; the importer used to drop both, so groups fell
+        // back to a domain and no traffic line ever showed.
+        if let http {
+            if let title = profileTitle(http), !title.isEmpty {
+                result.name = title
+                result.content = injectingMeta(result.content, key: "decoderSubTitle", value: title)
+            }
+            if let info = http.value(forHTTPHeaderField: "subscription-userinfo"),
+               !info.isEmpty {
+                result.content = injectingMeta(result.content, key: "decoderUserInfo", value: info)
+            }
+        }
         result.sourceURL = url.absoluteString
         if result.embeddedRoutingDeepLink == nil {
             result.embeddedRoutingDeepLink = routingHeader
@@ -221,6 +234,31 @@ enum SubscriptionImporter {
             throw NSError(domain: "SubscriptionImporter", code: -3,
                           userInfo: [NSLocalizedDescriptionKey: String(localized: "JSON encode failed.")])
         }
+        return s
+    }
+
+    private static func profileTitle(_ http: HTTPURLResponse) -> String? {
+        guard var raw = http.value(forHTTPHeaderField: "profile-title")?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        if raw.lowercased().hasPrefix("base64:") {
+            raw = String(raw.dropFirst("base64:".count))
+            if let data = Data(base64Encoded: raw),
+               let decoded = String(data: data, encoding: .utf8) {
+                return decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return nil
+        }
+        return raw.removingPercentEncoding ?? raw
+    }
+
+    private static func injectingMeta(_ content: String, key: String, value: String) -> String {
+        guard let data = content.data(using: .utf8),
+              var obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return content
+        }
+        obj[key] = value
+        guard let out = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]),
+              let s = String(data: out, encoding: .utf8) else { return content }
         return s
     }
 

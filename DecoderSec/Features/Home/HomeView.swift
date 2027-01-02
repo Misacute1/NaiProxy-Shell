@@ -13,6 +13,7 @@ import NetworkExtension
 import SwiftUI
 import UIKit
 import Combine
+import Darwin
 import UniformTypeIdentifiers
 
 // MARK: - Node / group model
@@ -38,7 +39,8 @@ private struct SRNode: Identifiable, Hashable {
         var parts: [String] = []
         if let proto, !proto.isEmpty { parts.append(proto.uppercased()) }
         if let transport, !transport.isEmpty, transport.lowercased() != "tcp" {
-            parts.append(transport.uppercased())
+            // Shadowrocket writes the full name.
+            parts.append(transport.lowercased() == "ws" ? "WEBSOCKET" : transport.uppercased())
         }
         if udp { parts.append("UDP") }
         return parts.isEmpty ? "—" : parts.joined(separator: " / ")
@@ -48,6 +50,7 @@ private struct SRNode: Identifiable, Hashable {
 private struct SRGroup: Identifiable, Hashable {
     var id: String
     var title: String
+    var subtitle: String? = nil
     var configID: UUID?
     var isLocal: Bool
     var sourceHost: String?
@@ -344,7 +347,7 @@ struct HomeView: View {
         let done = latencies.filter { displayedNodeIDs.contains($0.key) && $0.value != .testing }
         guard !done.isEmpty else { return nil }
         let ok = done.values.filter { if case .ms = $0 { return true }; return false }.count
-        return "\(latencyMethod?.rawValue ?? "") \(ok)/\(done.count) 通"
+        return "\(ok)/\(done.count) 通"
     }
 
     private var testingProgress: String {
@@ -398,10 +401,18 @@ struct HomeView: View {
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(Brand.Color.secondaryText)
                             .frame(width: 18)
-                        Text(group.title)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Color.black)
-                            .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(group.title)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(Color.black)
+                                .lineLimit(1)
+                            if let subtitle = group.subtitle {
+                                Text(subtitle)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Brand.Color.secondaryText)
+                                    .lineLimit(1)
+                            }
+                        }
                     }
                     .contentShape(Rectangle())
                 }
@@ -768,42 +779,39 @@ struct HomeView: View {
         latencies = latencies.filter { $0.value != .testing }
     }
 
+    /// Shadowrocket caliber: per-node TCP connect latency to the
+    /// node server. DNS is resolved once per host BEFORE timing and
+    /// cached, the clock runs only from connection start to ready
+    /// (no DNS, no TLS/WS handshake), concurrency is 3 so probes do
+    /// not inflate each other, nodes sharing one entry host:port
+    /// share one measurement, and each entry is probed twice taking
+    /// the min for stability. build27 timed NWConnection to a
+    /// hostname with 6-way concurrency, so DNS + queueing inflated
+    /// 30ms entries to 51-185ms.
     private func testAllNodes() {
         let targets = allNodes
         guard !targets.isEmpty, !testingAll else { return }
         testGeneration += 1
         let generation = testGeneration
         testingAll = true
-        // Real per-node delay only exists through the running core's
-        // delay API. build27 fell back to entry-TCP whenever status
-        // was stuck at .connecting (status-sync bug) and presented
-        // 40-185ms entry numbers as node latency. Now: no core API,
-        // no numbers — say why instead of faking it.
-        tunnel.syncStatusFromSystem()
-        let runtimeCore = tunnel.runtimeCore
-        guard tunnel.status == .connected else {
-            latencyMethod = .unavailable
-            latencies = [:]
-            tunnel.noteLatencyDiagnostic("未连接（status=\(tunnel.status.rawValue)），不显示延迟数字")
-            importErrorMessage = "未连接时测不了节点真实延迟，先打开开关连上再测"
-            return
-        }
-        guard runtimeCore == .singbox || runtimeCore == .mihomo else {
-            latencyMethod = .unavailable
-            latencies = [:]
-            tunnel.noteLatencyDiagnostic("\(runtimeCore.displayName) 无核心 delay API，不显示延迟数字")
-            importErrorMessage = "\(runtimeCore.displayName) 内核没有核心测速接口，换 sing-box 或 mihomo 再测"
-            return
-        }
-        guard store.active != nil else { return }
-        let useCoreAPI = true
         latencyMethod = .core
-        tunnel.noteLatencyDiagnostic("核心测速 via 127.0.0.1:9090 core=\(runtimeCore.rawValue)")
-        // One assignment for all testing markers. The old code mutated
-        // the dictionary 51 times and then re-rendered a non-lazy list
-        // with 51 spinners on every single result.
+        let prohibitVPN = tunnel.status.isActive
+        tunnel.noteLatencyDiagnostic("TCP建连测速 DNS预解析缓存 并发3 同入口去重 两次取小")
         latencies = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, LatencyState.testing) })
-        let activeID = store.active?.id
+        // Dedupe by entry host:port.
+        var entryNodes: [String: [SRNode]] = [:]
+        var entryOrder: [String] = []
+        for node in targets {
+            guard let address = node.address, let port = node.port else { continue }
+            let key = "\(address.lowercased()):\(port)"
+            if entryNodes[key] == nil { entryOrder.append(key) }
+            entryNodes[key, default: []].append(node)
+        }
+        let entries: [(key: String, host: String, port: Int, ids: [String])] = entryOrder.compactMap { key in
+            guard let first = entryNodes[key]?.first,
+                  let host = first.address, let port = first.port else { return nil }
+            return (key, host, port, entryNodes[key]!.map(\.id))
+        }
         testTask = Task { @MainActor in
             defer {
                 if generation == testGeneration {
@@ -811,93 +819,138 @@ struct HomeView: View {
                     testTask = nil
                 }
             }
-            // Sliding window: at most 6 probes in flight, each probe is
-            // fully async (URLSession / NWConnection on its own queue),
-            // results are merged in batches so the list never re-renders
-            // row-by-row and scrolling stays responsive. Tapping the
-            // row again cancels via cancelLatencyTest().
-            let maxConcurrent = 6
+            // Pre-resolve every host off the clock.
+            var resolved: [String: String] = [:]
+            await withTaskGroup(of: (String, String?).self) { group in
+                for entry in entries {
+                    group.addTask { (entry.key, await Self.resolveHost(entry.host)) }
+                }
+                while let (key, ip) = await group.next() {
+                    if let ip { resolved[key] = ip }
+                }
+            }
+            guard generation == testGeneration, !Task.isCancelled else { return }
+            let maxConcurrent = 3
             var nextIndex = 0
             var buffer: [String: LatencyState] = [:]
-            await withTaskGroup(of: (String, Int?).self) { group in
-                func probe(_ node: SRNode) async -> (String, Int?) {
-                    if Task.isCancelled { return (node.id, nil) }
-                    let ms: Int?
-                    if useCoreAPI, node.configID == activeID {
-                        ms = await Self.coreDelay(node: node, core: runtimeCore)
-                    } else {
-                        // Node belongs to another profile: the running
-                        // core cannot test it. Timeout marker, never
-                        // an entry-TCP number.
-                        ms = nil
+            await withTaskGroup(of: ([String], Int?).self) { group in
+                func probe(_ entry: (key: String, host: String, port: Int, ids: [String])) async -> ([String], Int?) {
+                    guard let ip = resolved[entry.key] else { return (entry.ids, nil) }
+                    var best: Int?
+                    for _ in 0..<2 {
+                        if Task.isCancelled { break }
+                        if let ms = await Self.tcpConnectLatency(ip: ip, port: entry.port, prohibitVPN: prohibitVPN) {
+                            best = min(best ?? ms, ms)
+                        }
                     }
-                    return (node.id, ms)
+                    return (entry.ids, best)
                 }
-                while nextIndex < min(maxConcurrent, targets.count) {
-                    let node = targets[nextIndex]
-                    nextIndex += 1
-                    group.addTask { await probe(node) }
+                while nextIndex < min(maxConcurrent, entries.count) {
+                    let entry = entries[nextIndex]; nextIndex += 1
+                    group.addTask { await probe(entry) }
                 }
-                while let (id, ms) = await group.next() {
+                while let (ids, ms) = await group.next() {
                     if Task.isCancelled || generation != testGeneration {
                         group.cancelAll()
                         break
                     }
-                    buffer[id] = ms.map(LatencyState.ms) ?? .timeout
-                    if buffer.count >= maxConcurrent {
+                    for id in ids { buffer[id] = ms.map(LatencyState.ms) ?? .timeout }
+                    if buffer.count >= 9 {
                         var merged = latencies
                         for (k, v) in buffer { merged[k] = v }
                         latencies = merged
                         buffer.removeAll(keepingCapacity: true)
                     }
-                    if nextIndex < targets.count {
-                        let node = targets[nextIndex]
-                        nextIndex += 1
-                        group.addTask { await probe(node) }
+                    if nextIndex < entries.count {
+                        let entry = entries[nextIndex]; nextIndex += 1
+                        group.addTask { await probe(entry) }
                     }
                 }
             }
-            if !buffer.isEmpty, generation == testGeneration, !Task.isCancelled {
+            if generation == testGeneration, !Task.isCancelled {
                 var merged = latencies
                 for (k, v) in buffer { merged[k] = v }
+                // Nodes without address/port never got probed.
+                for node in targets where merged[node.id] == .testing {
+                    merged[node.id] = .timeout
+                }
                 latencies = merged
             }
         }
     }
 
-    private static func coreDelay(node: SRNode, core: CoreType) async -> Int? {
-        // sing-box selector outbounds are addressed by tag, mihomo by
-        // name. The old code tried both sequentially with a 6s timeout
-        // each, so one dead node could hold a slot for 12s.
-        let candidate = core == .mihomo ? node.name : node.tag
-        let encoded = candidate.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? candidate
-        guard let url = URL(string: "http://127.0.0.1:9090/proxies/\(encoded)/delay?url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204&timeout=3000") else {
-            return nil
+    private static let resolveCacheLock = NSLock()
+    private static var resolveCache: [String: String] = [:]
+
+    private static func resolveHost(_ host: String) async -> String? {
+        resolveCacheLock.lock()
+        let cached = resolveCache[host]
+        resolveCacheLock.unlock()
+        if let cached { return cached }
+        let ip = await Task.detached(priority: .userInitiated) { () -> String? in
+            var hints = addrinfo()
+            hints.ai_family = AF_INET
+            hints.ai_socktype = SOCK_STREAM
+            var result: UnsafeMutablePointer<addrinfo>?
+            guard getaddrinfo(host, nil, &hints, &result) == 0, let first = result else { return nil }
+            defer { freeaddrinfo(result) }
+            var addr = first.pointee.ai_addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+            var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            guard inet_ntop(AF_INET, &addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil else { return nil }
+            return String(cString: buf)
+        }.value
+        if let ip {
+            resolveCacheLock.lock()
+            resolveCache[host] = ip
+            resolveCacheLock.unlock()
         }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 3.5
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return nil }
-            guard http.statusCode == 200 else {
-                await MainActor.run {
-                    TunnelManager.shared.noteLatencyDiagnostic(
-                        "核心API HTTP \(http.statusCode) tag=\(candidate)（404=tag不匹配，401=secret，503=节点不通）")
+        return ip
+    }
+
+    private static let latencyQueue = DispatchQueue(label: "decoder.latency", qos: .userInitiated, attributes: .concurrent)
+
+    /// Clock starts immediately before connection.start and stops
+    /// at .ready: pure TCP establishment to a pre-resolved IP.
+    private static func tcpConnectLatency(ip: String, port: Int, prohibitVPN: Bool) async -> Int? {
+        guard port > 0, port <= 65535,
+              let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) else { return nil }
+        let connectionBox = LatencyConnectionBox()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let box = LatencyResumeBox(continuation)
+                let parameters = NWParameters.tcp
+                if prohibitVPN {
+                    parameters.prohibitedInterfaceTypes = [.other]
                 }
-                return nil
+                let connection = NWConnection(host: NWEndpoint.Host(ip), port: nwPort, using: parameters)
+                connectionBox.connection = connection
+                let start = DispatchTime.now()
+                connection.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready:
+                        let ms = max(1, Int(Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000))
+                        connection.cancel()
+                        box.resume(ms)
+                    case .failed, .cancelled:
+                        connection.cancel()
+                        box.resume(nil)
+                    case .waiting:
+                        Self.latencyQueue.asyncAfter(deadline: .now() + 0.8) {
+                            connection.cancel()
+                            box.resume(nil)
+                        }
+                    default:
+                        break
+                    }
+                }
+                connection.start(queue: Self.latencyQueue)
+                Self.latencyQueue.asyncAfter(deadline: .now() + 3) {
+                    connection.cancel()
+                    box.resume(nil)
+                }
             }
-            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let delay = (json["delay"] as? NSNumber)?.intValue, delay > 0 else {
-                return nil
-            }
-            return delay
-        } catch {
-            await MainActor.run {
-                TunnelManager.shared.noteLatencyDiagnostic(
-                    "核心API不可达 127.0.0.1:9090：\(error.localizedDescription)")
-            }
-            return nil
+        } onCancel: {
+            connectionBox.connection?.cancel()
         }
     }
 
@@ -1063,6 +1116,7 @@ struct HomeView: View {
                 subscriptionGroups.append(SRGroup(
                     id: config.id.uuidString,
                     title: subscriptionTitle(config: config, nodes: nodes),
+                    subtitle: subscriptionSubtitle(content: config.content),
                     configID: config.id,
                     isLocal: false,
                     sourceHost: URL(string: sourceURL)?.host,
@@ -1101,6 +1155,12 @@ struct HomeView: View {
     }
 
     private static func subscriptionTitle(config: ConfigSnapshot, nodes: [SRNode]) -> String {
+        // Real subscription remark name (profile-title) wins; never
+        // a domain when the remark is known.
+        if let meta = metaValue(config.content, key: "decoderSubTitle"),
+           !meta.trimmingCharacters(in: .whitespaces).isEmpty {
+            return meta.trimmingCharacters(in: .whitespaces)
+        }
         let name = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedName = normalizedTitle(name)
         let looksLikeURL = name.contains("://") || name.contains("/")
@@ -1123,6 +1183,40 @@ struct HomeView: View {
             return "订阅 · \(host)"
         }
         return "订阅"
+    }
+
+    private static func metaValue(_ content: String, key: String) -> String? {
+        guard let data = content.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return root[key] as? String
+    }
+
+    /// Shadowrocket-style traffic line, only from real
+    /// subscription-userinfo values; nothing invented when absent.
+    private static func subscriptionSubtitle(content: String) -> String? {
+        guard let info = metaValue(content, key: "decoderUserInfo") else { return nil }
+        var fields: [String: Int64] = [:]
+        for pair in info.split(separator: ";") {
+            let kv = pair.split(separator: "=", maxSplits: 1)
+            if kv.count == 2 {
+                fields[kv[0].trimmingCharacters(in: .whitespaces)] =
+                    Int64(kv[1].trimmingCharacters(in: .whitespaces))
+            }
+        }
+        let used = (fields["upload"] ?? 0) + (fields["download"] ?? 0)
+        var parts: [String] = []
+        if let total = fields["total"], total > 0 {
+            let f = ByteCountFormatter(); f.countStyle = .binary
+            parts.append("流量 \(f.string(fromByteCount: used)) / \(f.string(fromByteCount: total))")
+        } else if used > 0 {
+            let f = ByteCountFormatter(); f.countStyle = .binary
+            parts.append("流量 \(f.string(fromByteCount: used))")
+        }
+        if let expire = fields["expire"], expire > 0 {
+            let df = DateFormatter(); df.dateFormat = "yyyy-MM-dd"
+            parts.append("到期 \(df.string(from: Date(timeIntervalSince1970: TimeInterval(expire))))")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private static func parseNodes(from config: ConfigSnapshot) -> [SRNode] {
@@ -1169,7 +1263,9 @@ struct HomeView: View {
                 ?? (item["packet_encoding"] as? String) ?? "").lowercased()
             let udpProtos: Set<String> = ["hysteria2", "hy2", "hysteria", "tuic", "wireguard"]
             let udp = (item["udp"] as? Bool)
-                ?? (udpProtos.contains(proto) || ["xudp", "packetaddr"].contains(packetEncoding))
+                ?? (udpProtos.contains(proto)
+                    || ["vless", "vmess", "trojan"].contains(proto)
+                    || ["xudp", "packetaddr"].contains(packetEncoding))
 
             return SRNode(
                 configID: config.id,
@@ -2584,5 +2680,22 @@ private struct LocalNodeEditSheet: View {
             return content
         }
         return String(data: out, encoding: .utf8) ?? content
+    }
+}
+
+private final class LatencyConnectionBox {
+    var connection: NWConnection?
+}
+
+private final class LatencyResumeBox {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Int?, Never>?
+    init(_ continuation: CheckedContinuation<Int?, Never>) { self.continuation = continuation }
+    func resume(_ value: Int?) {
+        lock.lock()
+        let c = continuation
+        continuation = nil
+        lock.unlock()
+        c?.resume(returning: value)
     }
 }
