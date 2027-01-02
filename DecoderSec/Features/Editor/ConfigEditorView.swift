@@ -47,7 +47,14 @@ struct ConfigEditorView: UIViewRepresentable {
         @unknown default:
             textView.backgroundColor = .white
         }
-        textView.text = text
+        // Only push text when it actually changed from outside.
+        // The coordinator writes every keystroke back into the
+        // binding, SwiftUI re-renders, and unconditionally
+        // resetting textView.text here reset the cursor /
+        // selection on each character typed.
+        if textView.text != text {
+            textView.text = text
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
