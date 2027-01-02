@@ -82,6 +82,13 @@ enum ShareLinkToXray {
         case "vless":
             return try parseVLESS(url, raw: link)
         case "vmess":
+            // Newer panels emit URL-style VMess
+            // (vmess://uuid@host:port?encryption=auto&type=ws#name)
+            // instead of the legacy base64 JSON body; feeding that
+            // to the base64 parser dropped the node entirely.
+            if url.host != nil, url.user != nil {
+                return try parseVMessURL(url)
+            }
             return try parseVMESS(link)
         case "trojan":
             return try parseTrojan(url)
@@ -129,6 +136,9 @@ enum ShareLinkToXray {
             reality["publicKey"] = q["pbk"] ?? ""
             reality["shortId"] = q["sid"] ?? ""
             reality["spiderX"] = q["spx"] ?? ""
+            // pqv is the post-quantum verification key; dropping
+            // it fails REALITY handshake at pqv-enforcing servers.
+            if let pqv = q["pqv"], !pqv.isEmpty { reality["pqv"] = pqv }
             stream["realitySettings"] = reality
         } else if security == "tls" {
             stream["security"] = "tls"
@@ -217,6 +227,101 @@ enum ShareLinkToXray {
             "streamSettings": stream,
         ]
         _ = raw
+        return ParsedNode(name: name, outbound: outbound)
+    }
+
+
+    private static func parseVMessURL(_ url: URL) throws -> ParsedNode {
+        let uuid = decodedCredential(url.user) ?? ""
+        guard !uuid.isEmpty, let host = url.host,
+              let port = validPort(url.port ?? 443) else {
+            throw ShareLinkError.invalidURI
+        }
+        let q = queryDict(url)
+        let name = fragmentName(url) ?? host
+        var security = (q["security"] ?? "none").lowercased()
+        if security == "xtls" { security = "tls" }
+        var stream: [String: Any] = [
+            "network": (q["type"] ?? q["network"] ?? "tcp").lowercased(),
+        ]
+        if security == "tls" {
+            stream["security"] = "tls"
+            var tls: [String: Any] = [
+                "serverName": q["sni"] ?? q["peer"] ?? host,
+                "allowInsecure": truthy(q["insecure"]) || truthy(q["allowinsecure"]),
+            ]
+            if let fp = q["fp"], !fp.isEmpty { tls["fingerprint"] = fp }
+            if let alpn = q["alpn"], !alpn.isEmpty {
+                tls["alpn"] = alpn.split(separator: ",").map(String.init)
+            }
+            stream["tlsSettings"] = tls
+        } else {
+            stream["security"] = "none"
+        }
+        let network = (stream["network"] as? String) ?? "tcp"
+        switch network {
+        case "ws":
+            stream["wsSettings"] = [
+                "path": q["path"] ?? "/",
+                "headers": ["Host": q["host"] ?? host],
+            ]
+        case "grpc":
+            stream["grpcSettings"] = grpcSettings(q)
+        case "httpupgrade":
+            stream["httpupgradeSettings"] = [
+                "path": q["path"] ?? "/",
+                "host": q["host"] ?? host,
+            ]
+        case "http", "h2":
+            stream["network"] = "http"
+            stream["httpSettings"] = [
+                "path": q["path"] ?? "/",
+                "host": (q["host"] ?? host).split(separator: ",").map(String.init),
+            ]
+        case "xhttp", "splithttp":
+            stream["xhttpSettings"] = [
+                "path": q["path"] ?? "/",
+                "host": q["host"] ?? host,
+                "mode": q["mode"] ?? "auto",
+            ]
+        case "kcp", "mkcp":
+            stream["kcpSettings"] = [
+                "header": ["type": q["headertype"] ?? "none"],
+                "seed": q["seed"] ?? q["path"] ?? "",
+            ]
+        case "tcp", "raw":
+            if (q["headertype"] ?? "").lowercased() == "http" {
+                let hosts = (q["host"] ?? host).split(separator: ",").map(String.init)
+                stream["tcpSettings"] = [
+                    "header": [
+                        "type": "http",
+                        "request": [
+                            "version": "1.1",
+                            "method": "GET",
+                            "path": [(q["path"] ?? "/")],
+                            "headers": ["Host": hosts],
+                        ],
+                    ],
+                ]
+            }
+        default:
+            break
+        }
+        let outbound: [String: Any] = [
+            "protocol": "vmess",
+            "settings": [
+                "vnext": [[
+                    "address": host,
+                    "port": port,
+                    "users": [[
+                        "id": uuid,
+                        "alterId": Int(q["alterid"] ?? q["aid"] ?? "") ?? 0,
+                        "security": q["encryption"] ?? "auto",
+                    ]],
+                ]]
+            ],
+            "streamSettings": stream,
+        ]
         return ParsedNode(name: name, outbound: outbound)
     }
 
@@ -373,6 +478,11 @@ enum ShareLinkToXray {
                 "shortId": q["sid"] ?? "",
                 "spiderX": q["spx"] ?? "",
             ]
+            if let pqv = q["pqv"], !pqv.isEmpty {
+                var reality = stream["realitySettings"] as? [String: Any] ?? [:]
+                reality["pqv"] = pqv
+                stream["realitySettings"] = reality
+            }
         }
         // Trojan over ws/grpc/httpupgrade needs its transport settings,
         // otherwise the core dials plain TCP and the node never connects.

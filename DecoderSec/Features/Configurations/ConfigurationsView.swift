@@ -169,6 +169,13 @@ struct ConfigurationsView: View {
                     Text("换个名字试试，或清空搜索。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                    Button("清空搜索") { searchText = "" }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Brand.Color.neon)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(Brand.Color.neon.opacity(0.45), lineWidth: 1))
                 }
                 .padding(20)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
