@@ -29,6 +29,12 @@ enum SingBoxNormalizer: JSONCoreNormalizer {
             patched["address"] = [tunnelPrefix, tunnelPrefix6]
             patched["mtu"] = tunnelMTU
             patched["stack"] = tunStack
+            // iOS NE owns routing via setTunnelNetworkSettings; the
+            // core must not also try to install routes (auto_route)
+            // or hijack DNS (strict_route) inside the extension.
+            patched["auto_route"] = false
+            patched["strict_route"] = false
+            patched["endpoint_independent_nat"] = true
             patched.removeValue(forKey: "interface_name")
             patched.removeValue(forKey: "platform")
             inbounds[first] = patched
@@ -40,6 +46,9 @@ enum SingBoxNormalizer: JSONCoreNormalizer {
                 "address": [tunnelPrefix, tunnelPrefix6],
                 "mtu": tunnelMTU,
                 "stack": tunStack,
+                "auto_route": false,
+                "strict_route": false,
+                "endpoint_independent_nat": true,
             ])
         }
         root["inbounds"] = inbounds
@@ -182,7 +191,7 @@ extension SingBoxNormalizer {
         // Entry domains must resolve outside the proxy itself; otherwise
         // remote DNS detouring through proxy-select deadlocks bootstrap.
         route["default_domain_resolver"] = ["server": "local", "strategy": "prefer_ipv4"]
-        var singRules: [[String: Any]] = [["protocol": "dns", "outbound": "dns-out"]]
+        var singRules: [[String: Any]] = [["ip_cidr": ["127.0.0.0/8"], "outbound": "direct"], ["protocol": "dns", "outbound": "dns-out"]]
         if decoderMode == "rule" {
             singRules.append(["ip_is_private": true, "outbound": "direct"])
             singRules.append(["domain_suffix": [".cn"], "outbound": "direct"])
@@ -233,7 +242,7 @@ extension SingBoxNormalizer {
         route["final"] = decoderMode == "direct" ? "direct" : (selectorTag ?? selected ?? "direct")
         route["auto_detect_interface"] = true
         route["default_domain_resolver"] = ["server": "local", "strategy": "prefer_ipv4"]
-        var rules: [[String: Any]] = [["protocol": "dns", "outbound": "dns-out"]]
+        var rules: [[String: Any]] = [["ip_cidr": ["127.0.0.0/8"], "outbound": "direct"], ["protocol": "dns", "outbound": "dns-out"]]
         if decoderMode == "rule" {
             rules.append(["ip_is_private": true, "outbound": "direct"])
             rules.append(["domain_suffix": [".cn"], "outbound": "direct"])

@@ -207,6 +207,9 @@ private struct DashboardTabView: View {
     @ObservedObject private var themeStore = ThemeStore.shared
     @ObservedObject private var paletteStore = PaletteStore.shared
     @State private var tick = 0
+    @State private var isVisible = false
+    @State private var cachedNodeName: String?
+    @State private var cachedNodeAddress: String?
 
     var body: some View {
         ZStack {
@@ -227,11 +230,16 @@ private struct DashboardTabView: View {
                 .padding(.bottom, 24)
             }
         }
-        .onAppear { if tunnel.status == .connected { tunnel.refreshTraffic() } }
+        .onAppear {
+            isVisible = true
+            refreshCachedNode()
+            if tunnel.status == .connected { tunnel.refreshTraffic() }
+        }
+        .onDisappear { isVisible = false }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             // Hidden tab must not re-render / re-parse the node list
             // every second while the user is on the proxy page.
-            guard tunnel.status == .connected else { return }
+            guard isVisible, tunnel.status == .connected else { return }
             tick &+= 1
             if tick % 2 == 0 {
                 tunnel.refreshTraffic()
@@ -276,11 +284,11 @@ private struct DashboardTabView: View {
             Text("当前节点")
                 .font(Brand.Font.mono(11))
                 .foregroundStyle(Brand.Color.secondaryText)
-            Text(currentNode?.displayName ?? "未选择")
+            Text(cachedNodeName ?? "未选择")
                 .font(Brand.Font.body(17))
                 .foregroundStyle(Brand.Color.primaryText)
                 .lineLimit(2)
-            if let address = currentNode?.address, address != currentNode?.displayName {
+            if let address = cachedNodeAddress, address != cachedNodeName {
                 Text(address)
                     .font(Brand.Font.mono(11))
                     .foregroundStyle(Brand.Color.secondaryText)
@@ -292,12 +300,23 @@ private struct DashboardTabView: View {
         .brandPanel(cornerRadius: 24)
     }
 
-    private var currentNode: XrayNode? {
-        guard let active = store.active else { return nil }
-        let nodes = XrayNodeCatalog.nodes(from: active.content)
-        guard !nodes.isEmpty else { return nil }
+    // Parsed once on appear, not on every body evaluation: parsing
+    // a 51-node profile inside a computed property re-ran on every
+    // 1s tick and every @Published change.
+    private func refreshCachedNode() {
+        guard let active = store.active else {
+            cachedNodeName = nil; cachedNodeAddress = nil; return
+        }
+        let content = active.content
         let tag = XrayNodeSelection.selectedTag(for: active.id)
-        return nodes.first { $0.tag == tag } ?? nodes.first
+        Task.detached(priority: .utility) {
+            let nodes = XrayNodeCatalog.nodes(from: content)
+            let node = nodes.first { $0.tag == tag } ?? nodes.first
+            await MainActor.run {
+                cachedNodeName = node?.displayName
+                cachedNodeAddress = node?.address
+            }
+        }
     }
 
     private func row(_ title: String, _ value: String) -> some View {

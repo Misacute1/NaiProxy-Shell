@@ -12,7 +12,9 @@ import NetworkExtension
 
 @objc(PacketTunnelProvider)
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-    private static let tunnelMTU = 1500
+    // 1400 leaves headroom for WS/TLS encapsulation; 1500 into a
+    // TLS+WS outbound fragments and stalls on some paths.
+    private static let tunnelMTU = 1400
 
     private var coreStarted = false
     private var coreError: String?
@@ -91,6 +93,20 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 return
             }
             TunnelLogBuffer.shared.append("TUN fd=\(fd)")
+
+            Self.logConfigSummary(configContent, core: payload.coreType)
+            // Tell the core the PHYSICAL interface before it starts.
+            // Direct outbounds (entry-domain DNS bootstrap) must leave
+            // via Wi-Fi/cellular; if the default interface is the
+            // utun itself they loop into the tunnel and nothing —
+            // not even DNS — ever gets out.
+            if let phys = Self.physicalInterface() {
+                var ifaceErr: NSError?
+                _ = EvcoreUpdateDefaultInterface(phys.name, Int32(phys.index), false, false, &ifaceErr)
+                TunnelLogBuffer.shared.append("default interface -> \(phys.name) (\(phys.index))")
+            } else {
+                TunnelLogBuffer.shared.append("WARNING no physical interface found")
+            }
 
             let resPath = EVCore.resourcesURL(for: payload.coreType).path
             var resErr: NSError?
@@ -252,27 +268,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard coreStarted else {
             return ["available": false, "reason": "core not running"]
         }
-        if lastCoreType == .xray || !lastUseZashboard {
-            return Self.interfaceTrafficPayload()
-        }
-
-        guard let url = URL(string: "http://127.0.0.1:9090/connections"),
-              let data = try? Data(contentsOf: url),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return Self.interfaceTrafficPayload()
-        }
-
-        let upload = (json["uploadTotal"] as? NSNumber)?.int64Value
-            ?? (json["uploadTotal"] as? Int).map(Int64.init)
-            ?? 0
-        let download = (json["downloadTotal"] as? NSNumber)?.int64Value
-            ?? (json["downloadTotal"] as? Int).map(Int64.init)
-            ?? 0
-        return [
-            "available": true,
-            "up": upload,
-            "down": download,
-        ]
+        // Interface counters only. The old code did a synchronous
+        // Data(contentsOf:) to the Clash API inside handleAppMessage
+        // with no timeout — a dead core wedged the provider message
+        // queue and every later diagnostics/logs request with it.
+        return Self.interfaceTrafficPayload()
     }
 
     private static func encodeJSON(_ object: [String: Any]) -> Data? {
@@ -334,8 +334,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func handlePathUpdate(_ path: Network.NWPath) {
         var err: NSError?
-        guard path.status == .satisfied, let iface = path.availableInterfaces.first else {
-            _ = EvcoreUpdateDefaultInterface("", -1, false, false, &err)
+        // availableInterfaces.first is the utun itself once the VPN
+        // is up; feeding that back as the default interface loops
+        // every direct dial into the tunnel. Physical only.
+        guard path.status == .satisfied,
+              let iface = path.availableInterfaces.first(where: { $0.type == .wifi || $0.type == .cellular || $0.type == .wiredEthernet }) else {
+            TunnelLogBuffer.shared.append("path update: no physical interface (status=\(path.status))")
             return
         }
         _ = EvcoreUpdateDefaultInterface(
@@ -345,6 +349,75 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             path.isConstrained,
             &err
         )
+        TunnelLogBuffer.shared.append("default interface -> \(iface.name) (\(iface.index))")
+    }
+
+    /// First up physical interface (en*/pdp_ip*) via getifaddrs.
+    private static func physicalInterface() -> (name: String, index: UInt32)? {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+        var best: (String, UInt32)?
+        var ptr: UnsafeMutablePointer<ifaddrs>? = first
+        while let cur = ptr {
+            let name = String(cString: cur.pointee.ifa_name)
+            let flags = Int32(cur.pointee.ifa_flags)
+            if (name.hasPrefix("en") || name.hasPrefix("pdp_ip")),
+               flags & IFF_UP != 0, flags & IFF_RUNNING != 0,
+               let addr = cur.pointee.ifa_addr,
+               addr.pointee.sa_family == UInt8(AF_INET) {
+                let idx = if_nametoindex(name)
+                if name.hasPrefix("en") { return (name, idx) }
+                if best == nil { best = (name, idx) }
+            }
+            ptr = cur.pointee.ifa_next
+        }
+        return best
+    }
+
+    /// One-line-per-fact summary of the exact config handed to the
+    /// core, so a device log shows TUN/route/DNS/selector truth
+    /// instead of guesses. No uuid, no WS path (may carry a token).
+    private static func logConfigSummary(_ content: String, core: CoreType) {
+        guard let data = content.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            TunnelLogBuffer.shared.append("config summary: non-JSON (\(core.rawValue), \(content.count) chars)")
+            return
+        }
+        let inbounds = (root["inbounds"] as? [[String: Any]]) ?? []
+        for ib in inbounds {
+            TunnelLogBuffer.shared.append(
+                "inbound type=\(ib["type"] as? String ?? ib["protocol"] as? String ?? "?") tag=\(ib["tag"] as? String ?? "-") addr=\(ib["address"] ?? "-") mtu=\(ib["mtu"] ?? "-") stack=\(ib["stack"] ?? "-") auto_route=\(ib["auto_route"] ?? "-") strict_route=\(ib["strict_route"] ?? "-")")
+        }
+        if let route = root["route"] as? [String: Any] {
+            TunnelLogBuffer.shared.append(
+                "route final=\(route["final"] ?? "-") auto_detect_interface=\(route["auto_detect_interface"] ?? "-") default_domain_resolver=\(route["default_domain_resolver"] ?? "-") rules=\((route["rules"] as? [Any])?.count ?? 0)")
+        }
+        if let dns = root["dns"] as? [String: Any] {
+            let servers = ((dns["servers"] as? [[String: Any]]) ?? [])
+                .map { "\($0["tag"] ?? "?"):\($0["address"] ?? "?") detour=\($0["detour"] ?? "-")" }
+                .joined(separator: ", ")
+            TunnelLogBuffer.shared.append("dns final=\(dns["final"] ?? "-") servers=[\(servers)]")
+        }
+        let outbounds = (root["outbounds"] as? [[String: Any]]) ?? []
+        for ob in outbounds {
+            let type = (ob["type"] as? String) ?? (ob["protocol"] as? String) ?? "?"
+            if type == "selector" {
+                TunnelLogBuffer.shared.append("selector tag=\(ob["tag"] ?? "-") default=\(ob["default"] ?? "-") count=\((ob["outbounds"] as? [Any])?.count ?? 0)")
+            }
+        }
+        if let sel = outbounds.first(where: { ($0["type"] as? String) == "selector" }),
+           let def = sel["default"] as? String,
+           let ob = outbounds.first(where: { ($0["tag"] as? String) == def }) {
+            let transport = (ob["transport"] as? [String: Any]) ?? [:]
+            let tls = (ob["tls"] as? [String: Any]) ?? [:]
+            let path = (transport["path"] as? String) ?? ""
+            TunnelLogBuffer.shared.append(
+                "selected outbound tag=\(def) type=\(ob["type"] ?? "-") server=\(ob["server"] ?? "-"):\(ob["server_port"] ?? "-") transport=\(transport["type"] ?? "tcp") pathLen=\(path.count) earlyData=\(transport["max_early_data"] ?? "-") tls=\(tls["enabled"] ?? false) sni=\(tls["server_name"] ?? "-") flow=\(ob["flow"] ?? "-") packet_encoding=\(ob["packet_encoding"] ?? "-")")
+        }
+        if let exp = root["experimental"] as? [String: Any] {
+            TunnelLogBuffer.shared.append("experimental=\(exp.keys.sorted().joined(separator: ",")) clash_api=\((exp["clash_api"] as? [String: Any])?["external_controller"] ?? "-")")
+        }
     }
 }
 

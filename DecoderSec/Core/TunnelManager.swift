@@ -9,6 +9,7 @@
 import Combine
 import Foundation
 import NetworkExtension
+import UIKit
 
 struct TunnelDiagnosticsSnapshot: Equatable {
     var coreRunning: Bool
@@ -63,6 +64,11 @@ final class TunnelManager: ObservableObject {
     /// of the active profile.
     @Published private(set) var runtimeCore: CoreType = .singbox
     @Published private(set) var connectedAt: Date?
+    /// Last latency-test path taken (core delay API vs refused), shown
+    /// in Diagnostics so a wrong path is visible, never silent.
+    @Published private(set) var latencyDiagnostic: String = "尚未测速"
+    private var inFlightQueries: Set<String> = []
+    private var foregroundObserver: AnyCancellable?
     private var manager: NETunnelProviderManager?
     private var lastTrafficAt: Date?
     private var statusObserver: AnyCancellable?
@@ -78,7 +84,53 @@ final class TunnelManager: ObservableObject {
 
     private init() {
         setupStatusObserver()
+        // Returning to the app must re-read the system status: the
+        // extension may have connected while we were backgrounded and
+        // the notification may have been missed / filtered.
+        foregroundObserver = NotificationCenter.default
+            .publisher(for: UIApplication.willEnterForegroundNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.syncStatusFromSystem() }
         Task { await reload() }
+    }
+
+    /// Re-read NEVPNStatus straight from the system manager and apply
+    /// it immediately. Connected stops every spinner; this is the
+    /// single funnel for notification, foreground and post-start sync.
+    func syncStatusFromSystem() {
+        guard let m = manager else {
+            Task { await reload() }
+            return
+        }
+        applyStatus(m.connection.status)
+    }
+
+    private func applyStatus(_ newStatus: NEVPNStatus) {
+        let previous = status
+        if status != newStatus { status = newStatus }
+        scheduleTransitionTimeout(for: newStatus)
+        trackConnectFailures(previous: previous, current: newStatus)
+        if newStatus == .connected {
+            didConnect = true
+            if connectedAt == nil { connectedAt = Date() }
+            refreshCoreStatus(retries: 3)
+        } else {
+            coreRunning = false
+            if newStatus == .disconnected || newStatus == .invalid {
+                connectedAt = nil
+                tunnelTraffic = .unavailable
+            }
+            if (newStatus == .disconnected || newStatus == .invalid) && pendingReconnect {
+                pendingReconnect = false
+                if let active = ConfigurationStore.shared.active {
+                    Task { await self.setEnabled(true, configuration: active) }
+                }
+            }
+        }
+    }
+
+    func noteLatencyDiagnostic(_ text: String) {
+        latencyDiagnostic = text
     }
 
     func reload() async {
@@ -114,15 +166,19 @@ final class TunnelManager: ObservableObject {
     /// NE call may still finish later; callers guard with
     /// operationGeneration so a late completion cannot take effect.
     private static func withTimeout<T>(seconds: Double, operation: @escaping () async -> T?) async -> T? {
-        await withTaskGroup(of: T?.self) { group in
-            group.addTask { await operation() }
-            group.addTask {
+        // NOT a task group: a task group waits for every child even
+        // after cancelAll(), and NE preference calls ignore
+        // cancellation — the old "timeout" therefore hung forever,
+        // the switch task never finished and the spinner never
+        // stopped. Race two unstructured tasks through a one-shot
+        // continuation instead; the loser finishes whenever it likes.
+        await withCheckedContinuation { continuation in
+            let box = TimeoutResumeBox(continuation)
+            Task { box.resume(await operation()) }
+            Task {
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                return nil
+                box.resume(nil)
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
         }
     }
 
@@ -362,33 +418,15 @@ final class TunnelManager: ObservableObject {
             .publisher(for: .NEVPNStatusDidChange)
             .compactMap { $0.object as? NEVPNConnection }
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] connection in
+            .sink { [weak self] _ in
                 guard let self else { return }
-                guard connection === self.manager?.connection else { return }
-                let previous = self.status
-                self.status = connection.status
-                self.scheduleTransitionTimeout(for: connection.status)
-                self.trackConnectFailures(previous: previous, current: connection.status)
-                if connection.status == .connected {
-                    self.didConnect = true
-                    if self.connectedAt == nil { self.connectedAt = Date() }
-                    self.refreshCoreStatus(retries: 5)
-                    self.refreshTraffic()
-                } else {
-                    self.coreRunning = false
-                    if connection.status == .disconnected || connection.status == .invalid {
-                        self.connectedAt = nil
-                        self.tunnelTraffic = .unavailable
-                    }
-                    // Do not wipe tunnelDiagnostics / lastError on disconnect — user needs them.
-                    if (connection.status == .disconnected || connection.status == .invalid)
-                        && self.pendingReconnect {
-                        self.pendingReconnect = false
-                        if let active = ConfigurationStore.shared.active {
-                            Task { await self.setEnabled(true, configuration: active) }
-                        }
-                    }
-                }
+                // Do NOT identity-filter on the connection object:
+                // after loadFromPreferences the manager hands out a
+                // different NEVPNConnection instance, so the old
+                // `===` guard silently dropped the .connected
+                // notification and the UI spun forever while the
+                // system VPN page already showed connected.
+                self.syncStatusFromSystem()
             }
     }
 
@@ -523,21 +561,35 @@ final class TunnelManager: ObservableObject {
     }
 
     private func queryTunnelMessage(type: String, retries: Int, handler: @escaping ([String: Any]) -> Void) {
+        // One in-flight query per type: the 1s dashboard tick plus
+        // status callbacks used to stack provider messages whose
+        // replies then churned @Published state on the main thread.
+        guard !inFlightQueries.contains(type) else { return }
         guard let session = manager?.connection as? NETunnelProviderSession else { return }
+        inFlightQueries.insert(type)
         let message: [String: Any] = ["type": type]
         guard let data = try? JSONSerialization.data(withJSONObject: message) else { return }
 
         func attempt(remaining: Int, delaySeconds: Double) {
             DispatchQueue.main.asyncAfter(deadline: .now() + delaySeconds) {
-                try? session.sendProviderMessage(data) { response in
-                    if let response,
-                       let json = try? JSONSerialization.jsonObject(with: response) as? [String: Any] {
-                        DispatchQueue.main.async { handler(json) }
-                        return
+                do {
+                    try session.sendProviderMessage(data) { [weak self] response in
+                        if let response,
+                           let json = try? JSONSerialization.jsonObject(with: response) as? [String: Any] {
+                            DispatchQueue.main.async {
+                                self?.inFlightQueries.remove(type)
+                                handler(json)
+                            }
+                            return
+                        }
+                        if remaining > 1 {
+                            attempt(remaining: remaining - 1, delaySeconds: 0.6)
+                        } else {
+                            DispatchQueue.main.async { self?.inFlightQueries.remove(type) }
+                        }
                     }
-                    if remaining > 1 {
-                        attempt(remaining: remaining - 1, delaySeconds: 0.6)
-                    }
+                } catch {
+                    DispatchQueue.main.async { [weak self] in self?.inFlightQueries.remove(type) }
                 }
             }
         }
@@ -557,6 +609,21 @@ final class TunnelManager: ObservableObject {
             return "VPN is not available for this install. Resign the full IPA with a provisioning profile that includes Network Extension packet-tunnel, or use a Lite IPA for config browsing."
         }
         return text
+    }
+}
+
+/// One-shot resume for the timeout race; the losing task's late
+/// result is dropped instead of double-resuming the continuation.
+private final class TimeoutResumeBox<T> {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T?, Never>?
+    init(_ continuation: CheckedContinuation<T?, Never>) { self.continuation = continuation }
+    func resume(_ value: T?) {
+        lock.lock()
+        let c = continuation
+        continuation = nil
+        lock.unlock()
+        c?.resume(returning: value)
     }
 }
 

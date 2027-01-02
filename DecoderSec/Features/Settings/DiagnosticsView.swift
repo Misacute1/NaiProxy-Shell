@@ -12,6 +12,9 @@ struct DiagnosticsView: View {
         Form {
             Section(String(localized: "Tunnel")) {
                 row(String(localized: "VPN status"), vpnStatusText)
+                row("当前内核", tunnel.status.isActive ? tunnel.runtimeCore.displayName : store.selectedCore.displayName)
+                row("当前节点", currentNodeName)
+                row("测速路径", tunnel.latencyDiagnostic)
                 row(String(localized: "Core running"), boolText(tunnel.coreRunning))
                 row(String(localized: "Last error"), displayedCoreError)
                 if let seconds = tunnel.tunnelDiagnostics.sessionSeconds {
@@ -63,6 +66,18 @@ struct DiagnosticsView: View {
                 row(String(localized: "Uses geosite/geoip"), boolText(snapshot?.usesGeoRules == true))
             }
 
+            Section("诊断日志") {
+                NavigationLink {
+                    LogConsoleView()
+                } label: {
+                    Label("核心启动日志 / 最近错误", systemImage: "doc.text.magnifyingglass")
+                }
+                Button("刷新日志") {
+                    tunnel.refreshLogs()
+                    tunnel.refreshCoreStatus(retries: 3)
+                }
+            }
+
             Section(String(localized: "Actions")) {
                 Button(String(localized: "Refresh core status")) {
                     tunnel.refreshCoreStatus(retries: 3)
@@ -100,6 +115,12 @@ struct DiagnosticsView: View {
                 tunnel.refreshTraffic()
             }
         }
+    }
+
+    private var currentNodeName: String {
+        guard let active = store.active else { return "无" }
+        let tag = XrayNodeSelection.selectedTag(for: active.id)
+        return tag ?? active.name
     }
 
     private func boolText(_ value: Bool) -> String {

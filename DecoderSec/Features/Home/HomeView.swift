@@ -11,6 +11,7 @@ import AVFoundation
 import Network
 import NetworkExtension
 import SwiftUI
+import UIKit
 import Combine
 import UniformTypeIdentifiers
 
@@ -60,8 +61,10 @@ private enum LatencyState: Equatable {
 }
 
 private enum LatencyMethod: String {
+    // Entry-TCP numbers are entry reachability, not node latency;
+    // they are never shown as node delay anymore.
     case core = "核心测速"
-    case entryTCP = "入口TCP"
+    case unavailable = "未测速"
 }
 
 // MARK: - Home
@@ -188,6 +191,17 @@ struct HomeView: View {
                 rebuildGroups()
             }
             .onChange(of: configSignature) { _ in rebuildGroups() }
+            .onChange(of: tunnel.status) { newStatus in
+                // System says connected/disconnected: the switch is
+                // done transitioning, kill the spinner immediately
+                // even if the start task is still unwinding.
+                if newStatus == .connected || newStatus == .disconnected || newStatus == .invalid {
+                    switching = false
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                tunnel.syncStatusFromSystem()
+            }
         }
         .navigationViewStyle(.stack)
     }
@@ -760,12 +774,31 @@ struct HomeView: View {
         testGeneration += 1
         let generation = testGeneration
         testingAll = true
-        let useCoreAPI = tunnel.status == .connected
-            && (tunnel.runtimeCore == .singbox || tunnel.runtimeCore == .mihomo)
-            && store.active != nil
+        // Real per-node delay only exists through the running core's
+        // delay API. build27 fell back to entry-TCP whenever status
+        // was stuck at .connecting (status-sync bug) and presented
+        // 40-185ms entry numbers as node latency. Now: no core API,
+        // no numbers — say why instead of faking it.
+        tunnel.syncStatusFromSystem()
         let runtimeCore = tunnel.runtimeCore
-        let prohibitVPN = tunnel.status.isActive
-        latencyMethod = useCoreAPI ? .core : .entryTCP
+        guard tunnel.status == .connected else {
+            latencyMethod = .unavailable
+            latencies = [:]
+            tunnel.noteLatencyDiagnostic("未连接（status=\(tunnel.status.rawValue)），不显示延迟数字")
+            importErrorMessage = "未连接时测不了节点真实延迟，先打开开关连上再测"
+            return
+        }
+        guard runtimeCore == .singbox || runtimeCore == .mihomo else {
+            latencyMethod = .unavailable
+            latencies = [:]
+            tunnel.noteLatencyDiagnostic("\(runtimeCore.displayName) 无核心 delay API，不显示延迟数字")
+            importErrorMessage = "\(runtimeCore.displayName) 内核没有核心测速接口，换 sing-box 或 mihomo 再测"
+            return
+        }
+        guard store.active != nil else { return }
+        let useCoreAPI = true
+        latencyMethod = .core
+        tunnel.noteLatencyDiagnostic("核心测速 via 127.0.0.1:9090 core=\(runtimeCore.rawValue)")
         // One assignment for all testing markers. The old code mutated
         // the dictionary 51 times and then re-rendered a non-lazy list
         // with 51 spinners on every single result.
@@ -792,9 +825,10 @@ struct HomeView: View {
                     let ms: Int?
                     if useCoreAPI, node.configID == activeID {
                         ms = await Self.coreDelay(node: node, core: runtimeCore)
-                    } else if let address = node.address, let port = node.port {
-                        ms = await Self.entryTCPLatency(host: address, port: port, prohibitVPN: prohibitVPN)
                     } else {
+                        // Node belongs to another profile: the running
+                        // core cannot test it. Timeout marker, never
+                        // an entry-TCP number.
                         ms = nil
                     }
                     return (node.id, ms)
@@ -843,65 +877,30 @@ struct HomeView: View {
         var request = URLRequest(url: url)
         request.timeoutInterval = 3.5
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let delay = (json["delay"] as? NSNumber)?.intValue, delay > 0 else {
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return nil }
+            guard http.statusCode == 200 else {
+                await MainActor.run {
+                    TunnelManager.shared.noteLatencyDiagnostic(
+                        "核心API HTTP \(http.statusCode) tag=\(candidate)（404=tag不匹配，401=secret，503=节点不通）")
+                }
+                return nil
+            }
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let delay = (json["delay"] as? NSNumber)?.intValue, delay > 0 else {
+                return nil
+            }
+            return delay
+        } catch {
+            await MainActor.run {
+                TunnelManager.shared.noteLatencyDiagnostic(
+                    "核心API不可达 127.0.0.1:9090：\(error.localizedDescription)")
+            }
             return nil
         }
-        return delay
     }
 
-    private static let latencyQueue = DispatchQueue(label: "decoder.latency", qos: .userInitiated, attributes: .concurrent)
-
-    private static func entryTCPLatency(host: String, port: Int, prohibitVPN: Bool) async -> Int? {
-        guard !host.isEmpty, port > 0, port <= 65535,
-              let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) else { return nil }
-        let start = Date()
-        let connectionBox = NWConnectionBox()
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                let box = ResumeBox(continuation)
-                let parameters = NWParameters.tcp
-                // Only prohibit the VPN interface while our tunnel is
-                // actually up; prohibiting .other unconditionally can
-                // leave NWConnection waiting with no viable path.
-                if prohibitVPN {
-                    parameters.prohibitedInterfaceTypes = [.other]
-                }
-                let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
-                connectionBox.connection = connection
-                connection.stateUpdateHandler = { state in
-                    switch state {
-                    case .ready:
-                        let ms = max(1, Int(Date().timeIntervalSince(start) * 1000))
-                        connection.cancel()
-                        box.resume(ms)
-                    case .failed, .cancelled:
-                        connection.cancel()
-                        box.resume(nil)
-                    case .waiting:
-                        // No viable path right now (e.g. prohibited
-                        // interface was the only route): fail fast
-                        // instead of holding the slot until timeout.
-                        Self.latencyQueue.asyncAfter(deadline: .now() + 0.8) {
-                            connection.cancel()
-                            box.resume(nil)
-                        }
-                    default:
-                        break
-                    }
-                }
-                connection.start(queue: Self.latencyQueue)
-                Self.latencyQueue.asyncAfter(deadline: .now() + 2.5) {
-                    connection.cancel()
-                    box.resume(nil)
-                }
-            }
-        } onCancel: {
-            connectionBox.connection?.cancel()
-        }
-    }
 
     private func refreshGroup(_ group: SRGroup, configID: UUID) {
         guard let config = store.configurations.first(where: { $0.id == configID }),
@@ -1519,26 +1518,6 @@ private extension View {
     }
 }
 
-private final class NWConnectionBox {
-    var connection: NWConnection?
-}
-
-private final class ResumeBox {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<Int?, Never>?
-
-    init(_ continuation: CheckedContinuation<Int?, Never>) {
-        self.continuation = continuation
-    }
-
-    func resume(_ value: Int?) {
-        lock.lock()
-        let pending = continuation
-        continuation = nil
-        lock.unlock()
-        pending?.resume(returning: value)
-    }
-}
 
 // MARK: - Import service (scan / add page / file import share this)
 
