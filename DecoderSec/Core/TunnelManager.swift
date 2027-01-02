@@ -61,6 +61,7 @@ final class TunnelManager: ObservableObject {
     @Published private(set) var connectedAt: Date?
     private var manager: NETunnelProviderManager?
     private var lastTrafficAt: Date?
+    private var lastTrafficRequestAt: Date?
     private var statusObserver: AnyCancellable?
 
     private var didConnect: Bool = false
@@ -321,6 +322,7 @@ final class TunnelManager: ObservableObject {
                         self.connectedAt = nil
                         self.tunnelTraffic = .unavailable
                         self.lastTrafficAt = nil
+                        self.lastTrafficRequestAt = nil
                     }
                     // Do not wipe tunnelDiagnostics / lastError on disconnect — user needs them.
                     if (connection.status == .disconnected || connection.status == .invalid)
@@ -433,6 +435,13 @@ final class TunnelManager: ObservableObject {
     }
 
     func refreshTraffic() {
+        // Home and Dashboard tabs both tick every 2s and TabView keeps
+        // both alive: duplicate queries landed <0.2s apart, the second
+        // snapshot overwrote the speed with 0 and spammed the provider.
+        // Coalesce requests closer than 1.2s.
+        let now = Date()
+        if let last = lastTrafficRequestAt, now.timeIntervalSince(last) < 1.2 { return }
+        lastTrafficRequestAt = now
         queryTunnelMessage(type: "traffic", retries: 1) { [weak self] json in
             guard let self else { return }
             let available = json["available"] as? Bool ?? false

@@ -8,6 +8,7 @@
 import Combine
 import NetworkExtension
 import SwiftUI
+import UIKit
 
 struct ContentView: View {
     @EnvironmentObject private var tunnel: TunnelManager
@@ -30,6 +31,7 @@ struct ContentView: View {
             }
 
         }
+        .onAppear { Self.applyGlassTabBar() }
         .brandTheme()
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
@@ -70,6 +72,18 @@ struct ContentView: View {
         } message: {
             Text(deepLinks.lastError ?? "")
         }
+    }
+
+    /// Frosted-glass tab bar so the wallpaper/palette shows through
+    /// instead of the default opaque bar.
+    private static func applyGlassTabBar() {
+        let appearance = UITabBarAppearance()
+        appearance.configureWithDefaultBackground()
+        appearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialLight)
+        appearance.backgroundColor = UIColor.white.withAlphaComponent(0.45)
+        appearance.shadowColor = UIColor.white.withAlphaComponent(0.5)
+        UITabBar.appearance().standardAppearance = appearance
+        UITabBar.appearance().scrollEdgeAppearance = appearance
     }
 
     private func storageBanner(_ message: String) -> some View {

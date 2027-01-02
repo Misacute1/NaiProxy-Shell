@@ -179,6 +179,12 @@ struct HomeView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(SwiftUI.Color.white.opacity(0.38),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .stroke(SwiftUI.Color.white.opacity(0.55), lineWidth: 0.8))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -246,7 +252,9 @@ struct HomeView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("代理")
                     .font(.system(size: 44, weight: .bold, design: .rounded))
-                    .foregroundStyle(Brand.Color.primaryText)
+                    .foregroundStyle(LinearGradient(
+                        colors: [Brand.Color.primaryText, Brand.Color.neonDim],
+                        startPoint: .topLeading, endPoint: .bottomTrailing))
                 Image(systemName: "sparkles")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Brand.Color.neon)
@@ -357,7 +365,7 @@ struct HomeView: View {
                 )
                 .neonGlow(radius: 14, opacity: isToggleDisabled ? 0.12 : 0.42)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .disabled(isToggleDisabled)
         .opacity(isToggleDisabled ? 0.45 : 1)
         .accessibilityLabel(connectTitle)
@@ -510,5 +518,15 @@ struct HomeView: View {
         if !tunnel.isReady { return true }
         if tunnel.status == .disconnecting { return true }
         return store.active == nil
+    }
+}
+
+
+/// Gentle press-down scale for the big connect button.
+private struct PressScaleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(response: 0.28, dampingFraction: 0.75), value: configuration.isPressed)
     }
 }

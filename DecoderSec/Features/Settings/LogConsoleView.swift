@@ -36,6 +36,9 @@ struct LogConsoleView: View {
                         .padding(12)
                     }
                     .onChange(of: tunnel.tunnelLogs.count) { _ in
+                        // Don't yank the scroll position while the user
+                        // is reading older lines with auto-refresh off.
+                        guard autoRefresh else { return }
                         if let last = tunnel.tunnelLogs.indices.last {
                             withAnimation { proxy.scrollTo(last, anchor: .bottom) }
                         }

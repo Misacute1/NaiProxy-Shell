@@ -13,15 +13,19 @@ struct NodePickerView: View {
     @EnvironmentObject private var store: ConfigurationStore
     @State private var selectedTag: String
     @State private var searchText = ""
+    // Parse once: body re-renders on every keystroke/selection and
+    // re-hashing a 100+ node subscription each time is wasted work.
+    @State private var allNodes: [XrayNode]
 
     init(configuration: Configuration) {
         self.configuration = configuration
         _selectedTag = State(initialValue: XrayNodeSelection.validTag(for: configuration.id, content: configuration.content)
             ?? "proxy")
+        _allNodes = State(initialValue: XrayNodeCatalog.nodes(from: configuration.content))
     }
 
     private var nodes: [XrayNode] {
-        let all = XrayNodeCatalog.nodes(from: configuration.content)
+        let all = allNodes
         let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return all }
         return all.filter {

@@ -310,6 +310,11 @@ struct ConfigurationsView: View {
                 let content = applyRoutingIfNeeded(content: result.content, core: config.coreType)
                 store.update(config, content: content)
                 syncAdditionalProfiles(from: result, base: config, resolvedURL: url.absoluteString)
+                // Tunnel keeps running the old content until reconnect;
+                // refreshed nodes must actually take effect.
+                if tunnel.status.isActive, activeID == config.id {
+                    await tunnel.reconnect()
+                }
             } catch {
                 importErrorMessage = error.localizedDescription
             }
@@ -358,6 +363,13 @@ struct ConfigurationsView: View {
             }
         }
 
+        // Same as single update: apply refreshed active config live.
+        if tunnel.status.isActive,
+           let active = store.active,
+           targets.contains(where: { $0.id == active.id }),
+           !failures.contains(where: { $0.name == active.name }) {
+            await tunnel.reconnect()
+        }
         if !failures.isEmpty {
             let grouped = Dictionary(grouping: failures, by: \.reason)
             let summary = grouped.map { reason, items in
