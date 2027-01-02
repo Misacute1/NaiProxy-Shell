@@ -432,10 +432,15 @@ struct HomeView: View {
                             .foregroundStyle(Brand.Color.primaryText)
                             .lineLimit(1)
                         if let node = currentNodeName {
-                            Text(node)
-                                .font(Brand.Font.mono(11))
-                                .foregroundStyle(Brand.Color.secondaryText)
-                                .lineLimit(1)
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(tunnel.status.isActive ? Brand.Color.neon : Brand.Color.secondaryText.opacity(0.5))
+                                    .frame(width: 6, height: 6)
+                                Text(node)
+                                    .font(Brand.Font.mono(11))
+                                    .foregroundStyle(Brand.Color.secondaryText)
+                                    .lineLimit(1)
+                            }
                         }
                     }
                     Spacer()

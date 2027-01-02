@@ -91,6 +91,8 @@ enum ShareLinkToXray {
             return try parseSocks(url)
         case "hysteria2", "hy2":
             return try parseHysteria2(url)
+        case "tuic":
+            return try parseTuic(url)
         default:
             throw ShareLinkError.unsupportedScheme(scheme)
         }
@@ -507,6 +509,49 @@ enum ShareLinkToXray {
                     "address": host,
                     "port": port,
                     "password": auth,
+                ]]
+            ],
+            "streamSettings": stream,
+        ]
+        return ParsedNode(name: name, outbound: outbound)
+    }
+
+    private static func parseTuic(_ url: URL) throws -> ParsedNode {
+        // tuic://uuid:password@host:port?congestion_control=bbr
+        // &udp_relay_mode=native&alpn=h3&sni=…&allow_insecure=1#name
+        // Xray has no TUIC; the outbound is carried in Xray shape
+        // and SingBoxNormalizer maps it to a sing-box tuic outbound
+        // (use the sing-box core for TUIC nodes).
+        let uuid = decodedCredential(url.user) ?? ""
+        guard !uuid.isEmpty, let host = url.host,
+              let port = validPort(url.port ?? 443) else { throw ShareLinkError.invalidURI }
+        let q = queryDict(url)
+        let name = fragmentName(url) ?? host
+        var tuic: [String: Any] = [:]
+        if let cc = q["congestion_control"] ?? q["congestioncontrol"], !cc.isEmpty {
+            tuic["congestionControl"] = cc
+        }
+        if let mode = q["udp_relay_mode"] ?? q["udprelaymode"], !mode.isEmpty {
+            tuic["udpRelayMode"] = mode
+        }
+        var stream: [String: Any] = [
+            "network": "tuic",
+            "security": "tls",
+            "tlsSettings": [
+                "serverName": q["sni"] ?? host,
+                "allowInsecure": truthy(q["insecure"]) || truthy(q["allowinsecure"]) || truthy(q["allow_insecure"]),
+                "alpn": (q["alpn"] ?? "h3").split(separator: ",").map(String.init),
+            ],
+        ]
+        if !tuic.isEmpty { stream["tuicSettings"] = tuic }
+        let outbound: [String: Any] = [
+            "protocol": "tuic",
+            "settings": [
+                "servers": [[
+                    "address": host,
+                    "port": port,
+                    "uuid": uuid,
+                    "password": decodedCredential(url.password) ?? "",
                 ]]
             ],
             "streamSettings": stream,

@@ -52,7 +52,10 @@ enum SubscriptionImporter {
                 userInfo: [NSLocalizedDescriptionKey: String(localized: "Response is not valid UTF-8 text.")]
             )
         }
+        // Panels / Windows editors prepend a UTF-8 BOM; it breaks
+        // hasPrefix("{") / "[" checks and JSON parsing downstream.
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
 
         if text.isEmpty, let http, let announce = panelAnnounce(http: http) {
             throw NSError(
@@ -77,7 +80,11 @@ enum SubscriptionImporter {
             )
         }
 
-        let parsed = try parseBody(text, fallbackName: derivedName(from: url))
+        // Panels name the subscription in profile-title (plain or
+        // base64:…); ignoring it left the config named after the
+        // host / token segment.
+        let title = http.flatMap { profileTitle(http: $0) }
+        let parsed = try parseBody(text, fallbackName: title ?? derivedName(from: url))
         var result = parsed
         result.sourceURL = url.absoluteString
         if result.embeddedRoutingDeepLink == nil {
@@ -208,9 +215,33 @@ enum SubscriptionImporter {
     }
 
     private static func panelAnnounce(http: HTTPURLResponse) -> String? {
-        if let a = http.value(forHTTPHeaderField: "announce"), !a.isEmpty { return a }
-        if let a = http.value(forHTTPHeaderField: "Announce"), !a.isEmpty { return a }
+        for name in ["announce", "Announce"] {
+            if let a = http.value(forHTTPHeaderField: name), !a.isEmpty {
+                return decodeHeaderValue(a)
+            }
+        }
         return nil
+    }
+
+    private static func profileTitle(http: HTTPURLResponse) -> String? {
+        for name in ["profile-title", "Profile-Title"] {
+            if let a = http.value(forHTTPHeaderField: name), !a.isEmpty {
+                let v = decodeHeaderValue(a).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !v.isEmpty { return v }
+            }
+        }
+        return nil
+    }
+
+    /// Happ-style headers carry non-ASCII text as "base64:<b64>".
+    private static func decodeHeaderValue(_ raw: String) -> String {
+        let v = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if v.lowercased().hasPrefix("base64:"),
+           let data = HappDeepLink.decodeBase64(String(v.dropFirst(7))),
+           let s = String(data: data, encoding: .utf8) {
+            return s
+        }
+        return v
     }
 
     private static func looksLikeUnsupportedDummy(_ text: String) -> Bool {

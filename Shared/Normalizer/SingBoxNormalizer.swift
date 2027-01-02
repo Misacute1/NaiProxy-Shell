@@ -128,7 +128,7 @@ extension SingBoxNormalizer {
                 }
                 applyStream(&o, stream)
                 converted.append(o); proxyTags.append(tag)
-            case "trojan", "shadowsocks", "socks", "hysteria2":
+            case "trojan", "shadowsocks", "socks", "hysteria2", "tuic":
                 guard let server = (settings["servers"] as? [[String: Any]])?.first else { continue }
                 var o: [String: Any] = [
                     "type": proto == "socks" ? "socks" : proto, "tag": tag,
@@ -153,7 +153,23 @@ extension SingBoxNormalizer {
                 } else {
                     o["password"] = server["password"] as? String ?? ""
                 }
-                if proto == "hysteria2" {
+                if proto == "tuic" {
+                    o["uuid"] = server["uuid"] as? String ?? ""
+                    let tls = (stream["tlsSettings"] as? [String: Any]) ?? [:]
+                    var t: [String: Any] = ["enabled": true,
+                        "server_name": tls["serverName"] as? String ?? (server["address"] as? String ?? "")]
+                    if (tls["allowInsecure"] as? Bool) == true { t["insecure"] = true }
+                    if let alpn = tls["alpn"] as? [String], !alpn.isEmpty { t["alpn"] = alpn }
+                    o["tls"] = t
+                    if let tuic = stream["tuicSettings"] as? [String: Any] {
+                        if let cc = tuic["congestionControl"] as? String, !cc.isEmpty {
+                            o["congestion_control"] = cc
+                        }
+                        if let mode = tuic["udpRelayMode"] as? String, !mode.isEmpty {
+                            o["udp_relay_mode"] = mode
+                        }
+                    }
+                } else if proto == "hysteria2" {
                     let tls = (stream["tlsSettings"] as? [String: Any]) ?? [:]
                     var t: [String: Any] = ["enabled": true, "server_name": tls["serverName"] as? String ?? (server["address"] as? String ?? "")]
                     if (tls["allowInsecure"] as? Bool) == true { t["insecure"] = true }
