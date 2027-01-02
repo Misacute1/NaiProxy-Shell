@@ -325,7 +325,10 @@ enum ShareLinkToXray {
     }
 
     private static func parseTrojan(_ url: URL) throws -> ParsedNode {
-        let password = decodedCredential(url.user) ?? ""
+        // Passwords containing ":" split into user+password in the
+        // URL; taking only url.user truncated them and auth failed.
+        let trojanUser = decodedCredential(url.user) ?? ""
+        let password = decodedCredential(url.password).map { "\(trojanUser):\($0)" } ?? trojanUser
         guard !password.isEmpty, let host = url.host,
               let port = validPort(url.port ?? 443) else { throw ShareLinkError.invalidURI }
         let q = queryDict(url)
@@ -532,6 +535,10 @@ enum ShareLinkToXray {
         if let pin = q["pinsha256"], !pin.isEmpty {
             hy2["pinSHA256"] = pin
         }
+        // Bandwidth caps (upmbps/downmbps) were dropped; without
+        // them the core cannot pace brutal congestion control.
+        if let up = q["upmbps"] ?? q["up_mbps"], let v = Int(up), v > 0 { hy2["upMbps"] = v }
+        if let down = q["downmbps"] ?? q["down_mbps"], let v = Int(down), v > 0 { hy2["downMbps"] = v }
         if !hy2.isEmpty { stream["hy2Settings"] = hy2 }
         let outbound: [String: Any] = [
             "protocol": "hysteria2",
@@ -638,11 +645,13 @@ enum ShareLinkToXray {
     }
 
     private static func parseAnyTLS(_ url: URL) throws -> ParsedNode {
+        // (password colon handling below, same as trojan)
         // anytls://password@host:port?sni=…&insecure=1&alpn=h2#name
         // Xray has no AnyTLS; carried in Xray shape and mapped by
         // SingBoxNormalizer (use the sing-box core for these nodes).
         // AnyTLS links were previously dropped as unsupported.
-        let password = decodedCredential(url.user) ?? ""
+        let anyUser = decodedCredential(url.user) ?? ""
+        let password = decodedCredential(url.password).map { "\(anyUser):\($0)" } ?? anyUser
         guard !password.isEmpty, let host = url.host,
               let port = validPort(url.port ?? 443) else { throw ShareLinkError.invalidURI }
         let q = queryDict(url)

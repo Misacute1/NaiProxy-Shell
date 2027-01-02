@@ -231,6 +231,8 @@ extension SingBoxNormalizer {
                                     .replacingOccurrences(of: "-", with: ":")
                             }
                         }
+                        if let up = intVal(hy2["upMbps"]) { o["up_mbps"] = up }
+                        if let down = intVal(hy2["downMbps"]) { o["down_mbps"] = down }
                         if let pin = hy2["pinSHA256"] as? String, !pin.isEmpty {
                             var t2 = (o["tls"] as? [String: Any]) ?? [:]
                             t2["certificate_public_key_sha256"] = [pin]
@@ -475,7 +477,29 @@ extension SingBoxNormalizer {
         switch ((stream["network"] as? String) ?? "tcp").lowercased() {
         case "ws":
             let ws = (stream["wsSettings"] as? [String: Any]) ?? [:]
-            var transport: [String: Any] = ["type": "ws", "path": ws["path"] as? String ?? "/"]
+            var wsPath = ws["path"] as? String ?? "/"
+            var transport: [String: Any] = ["type": "ws", "path": wsPath]
+            // Panels encode WS early data as path?ed=2048 (Xray
+            // spelling). sing-box wants max_early_data instead;
+            // leaving ?ed= in the path dials a wrong WS path at
+            // strict servers and loses early data everywhere.
+            if let qMark = wsPath.firstIndex(of: "?") {
+                let query = String(wsPath[wsPath.index(after: qMark)...])
+                var kept: [String] = []
+                for pair in query.split(separator: "&") {
+                    let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
+                    if kv.count == 2, kv[0].lowercased() == "ed",
+                       let ed = Int(kv[1]), ed > 0 {
+                        transport["max_early_data"] = ed
+                        transport["early_data_header_name"] = "Sec-WebSocket-Protocol"
+                    } else {
+                        kept.append(String(pair))
+                    }
+                }
+                wsPath = String(wsPath[..<qMark])
+                if !kept.isEmpty { wsPath += "?" + kept.joined(separator: "&") }
+                transport["path"] = wsPath
+            }
             if let headers = ws["headers"] as? [String: Any] {
                 // sing-box decodes headers as [String: String]; one
                 // numeric/bool value from a subscription rejects the

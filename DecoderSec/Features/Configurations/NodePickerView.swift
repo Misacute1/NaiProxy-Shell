@@ -166,7 +166,10 @@ struct NodePickerView: View {
                     .fill(tunnel.status.isActive ? Brand.Color.neon : Brand.Color.secondaryText.opacity(0.45))
                     .frame(width: 7, height: 7)
                     .shadow(color: Brand.Color.neon.opacity(tunnel.status.isActive ? 0.55 : 0), radius: 4)
-                Text("\(nodes.count) 个节点 · " + (tunnel.status.isActive ? "点选后自动重连生效" : "点选后连接时生效"))
+                Text((nodes.count == allNodes.count
+                        ? "\(nodes.count) 个节点 · "
+                        : "找到 \(nodes.count) / 共 \(allNodes.count) 个节点 · ")
+                     + (tunnel.status.isActive ? "点选后自动重连生效" : "点选后连接时生效"))
                     .font(Brand.Font.mono(11))
                     .foregroundStyle(Brand.Color.secondaryText)
             }
