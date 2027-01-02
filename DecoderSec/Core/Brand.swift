@@ -17,12 +17,12 @@ enum Brand {
         /// 莫奈配色强调色（按钮/选中态/图标色）。
         static var neon: SwiftUI.Color { PaletteStore.shared.palette.accent.color }
         static var neonDim: SwiftUI.Color { PaletteStore.shared.palette.accent.darkened().color }
-        static var void: SwiftUI.Color { PaletteStore.shared.palette.primary.lightened(0.66).color }
-        static var surface: SwiftUI.Color { PaletteStore.shared.palette.primary.lightened(0.55).color.opacity(0.72) }
-        static var surfaceElevated: SwiftUI.Color { PaletteStore.shared.palette.primary.lightened(0.82).color.opacity(0.88) }
+        static var void: SwiftUI.Color { .white }
+        static var surface: SwiftUI.Color { SwiftUI.Color.white.opacity(0.55) }
+        static var surfaceElevated: SwiftUI.Color { SwiftUI.Color.white.opacity(0.72) }
         static var hairline: SwiftUI.Color { PaletteStore.shared.palette.accent.color.opacity(0.35) }
-        static var secondaryText: SwiftUI.Color { PaletteStore.shared.palette.accent.darkened(0.62).mixed(with: RGBColor(0.45,0.42,0.45), 0.45).color }
-        static var primaryText: SwiftUI.Color { SwiftUI.Color(red: 0.20, green: 0.13, blue: 0.19) }
+        static var secondaryText: SwiftUI.Color { SwiftUI.Color(red: 0.42, green: 0.42, blue: 0.45) }
+        static var primaryText: SwiftUI.Color { .black }
         static let danger = SwiftUI.Color(red: 1.0, green: 0.35, blue: 0.35)
     }
 
@@ -53,18 +53,9 @@ enum Brand {
             ZStack {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(LinearGradient(
-                        colors: [
-                            paletteStore.palette.primary.color.opacity(0.28 * themeStore.glassOpacity),
-                            paletteStore.palette.secondary.color.opacity(0.14 * themeStore.glassOpacity),
-                            paletteStore.palette.accent.color.opacity(0.10 * themeStore.glassOpacity),
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ))
+                    .opacity(0.55)
                 if #available(iOS 26.0, *) {
-                    SwiftUI.Color.clear.glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    SwiftUI.Color.clear.glassEffect(.clear, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 }
             }
         }
@@ -91,27 +82,11 @@ struct BrandGlyph: View {
 }
 
 struct BrandThemeModifier: ViewModifier {
-    @ObservedObject private var themeStore = ThemeStore.shared
-    @ObservedObject private var paletteStore = PaletteStore.shared
     func body(content: Content) -> some View {
         content
             .preferredColorScheme(.light)
             .tint(Brand.Color.neon)
-            .background(
-                ZStack {
-                    Brand.Color.void
-                    Circle().fill(paletteStore.palette.primary.color.opacity(0.55))
-                        .frame(width: 340, height: 340).blur(radius: 70)
-                        .offset(x: 130, y: -300)
-                    Circle().fill(paletteStore.palette.secondary.color.opacity(0.5))
-                        .frame(width: 320, height: 320).blur(radius: 80)
-                        .offset(x: -140, y: 260)
-                    Circle().fill(paletteStore.palette.accent.color.opacity(0.30))
-                        .frame(width: 240, height: 240).blur(radius: 70)
-                        .offset(x: 150, y: 180)
-                }
-                .ignoresSafeArea()
-            )
+            .background(SwiftUI.Color.white.ignoresSafeArea())
     }
 }
 
@@ -127,13 +102,14 @@ extension View {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(
                         LinearGradient(
-                            colors: [.white.opacity(0.72), Brand.Color.hairline.opacity(0.38), .white.opacity(0.24)],
+                            colors: [.white.opacity(0.9), Brand.Color.hairline.opacity(0.45), SwiftUI.Color.black.opacity(0.08)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
                         lineWidth: 0.8
                     )
             )
+            .shadow(color: SwiftUI.Color.black.opacity(0.06), radius: 14, x: 0, y: 6)
     }
 }
 

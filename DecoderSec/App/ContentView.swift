@@ -210,15 +210,7 @@ private struct DashboardTabView: View {
 
     var body: some View {
         ZStack {
-            if let bg = backgroundStore.image {
-                Image(uiImage: bg)
-                    .resizable()
-                    .scaledToFill()
-                    .ignoresSafeArea()
-                Rectangle().fill(.ultraThinMaterial).opacity(themeStore.glassOpacity).ignoresSafeArea()
-            } else {
-                Brand.Color.void.ignoresSafeArea()
-            }
+            SwiftUI.Color.white.ignoresSafeArea()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {

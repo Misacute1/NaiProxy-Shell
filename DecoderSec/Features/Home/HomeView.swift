@@ -59,9 +59,6 @@ struct HomeView: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @EnvironmentObject private var store: ConfigurationStore
     @EnvironmentObject private var routing: RoutingProfileStore
-    @ObservedObject private var backgroundStore = BackgroundStore.shared
-    @ObservedObject private var themeStore = ThemeStore.shared
-    @ObservedObject private var paletteStore = PaletteStore.shared
     @ObservedObject private var modeStore = ProxyModeStore.shared
 
     @State private var groups: [SRGroup] = []
@@ -154,20 +151,7 @@ struct HomeView: View {
     // MARK: Background / header
 
     private var background: some View {
-        ZStack {
-            if let bg = backgroundStore.image {
-                Image(uiImage: bg)
-                    .resizable()
-                    .scaledToFill()
-                    .ignoresSafeArea()
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .opacity(themeStore.glassOpacity)
-                    .ignoresSafeArea()
-            } else {
-                Brand.Color.void.ignoresSafeArea()
-            }
-        }
+        Color.white.ignoresSafeArea()
     }
 
     private var header: some View {
