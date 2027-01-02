@@ -15,8 +15,6 @@ enum XrayNormalizer: JSONCoreNormalizer {
 
     static func normalize(_ content: String, useZashboard _: Bool, stripGeoRules: Bool) throws -> String {
         var root = try parseJSONObject(content)
-        root.removeValue(forKey: "decoderMode")
-        root.removeValue(forKey: "decoderSelectedTag")
         root.removeValue(forKey: "burstObservatory")
         root.removeValue(forKey: "observatory")
 
@@ -73,12 +71,7 @@ enum XrayNormalizer: JSONCoreNormalizer {
     }
 
     private static func sanitizeDNS(_ dns: Any?) -> Any? {
-        guard var dnsObj = dns as? [String: Any] else {
-            return [
-                "servers": ["https://8.8.8.8/dns-query", "223.5.5.5"],
-                "queryStrategy": "UseIPv4",
-            ]
-        }
+        guard var dnsObj = dns as? [String: Any] else { return dns }
         guard var servers = dnsObj["servers"] as? [Any] else { return dns }
 
         servers = servers.compactMap { entry -> Any? in

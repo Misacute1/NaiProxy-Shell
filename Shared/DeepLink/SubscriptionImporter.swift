@@ -92,11 +92,6 @@ enum SubscriptionImporter {
         if let http {
             if let title = profileTitle(http), !title.isEmpty {
                 result.name = title
-                result.content = injectingMeta(result.content, key: "decoderSubTitle", value: title)
-            }
-            if let info = http.value(forHTTPHeaderField: "subscription-userinfo"),
-               !info.isEmpty {
-                result.content = injectingMeta(result.content, key: "decoderUserInfo", value: info)
             }
         }
         result.sourceURL = url.absoluteString
@@ -252,17 +247,6 @@ enum SubscriptionImporter {
         return raw.removingPercentEncoding ?? raw
     }
 
-    @_optimize(none)
-    private static func injectingMeta(_ content: String, key: String, value: String) -> String {
-        guard let data = content.data(using: .utf8),
-              var obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return content
-        }
-        obj[key] = value
-        guard let out = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]),
-              let s = String(data: out, encoding: .utf8) else { return content }
-        return s
-    }
 
     private static func derivedName(from url: URL) -> String {
         // Host only: the path often carries the subscription token.

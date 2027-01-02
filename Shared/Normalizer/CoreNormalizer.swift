@@ -34,7 +34,7 @@ extension CoreNormalizer {
     static var tunnelPrefix: String { "198.18.0.1/16" }
     static var tunnelHost6: String { "fd00::1" }
     static var tunnelPrefix6: String { "fd00::1/126" }
-    static var tunnelMTU: Int { 1400 }
+    static var tunnelMTU: Int { 1500 }
     static var decoderTunTag: String { "decoder-tun" }
     static var tunStack: String { "gvisor" }
     static var clashAPIAddress: String { "127.0.0.1:9090" }

@@ -94,8 +94,7 @@ enum ShareLinkToXray {
         }
         let q = queryDict(url)
         let name = fragmentName(url) ?? host
-        var security = (q["security"] ?? "none").lowercased()
-        if security == "xtls" { security = "tls" }
+        let security = (q["security"] ?? q["encryption"] ?? "none").lowercased()
         var stream: [String: Any] = [
             "network": (q["type"] ?? q["network"] ?? "tcp").lowercased(),
         ]
@@ -112,11 +111,8 @@ enum ShareLinkToXray {
             stream["realitySettings"] = reality
         } else if security == "tls" {
             stream["security"] = "tls"
-            tls["serverName"] = q["sni"] ?? q["host"] ?? host
+            tls["serverName"] = q["sni"] ?? host
             tls["fingerprint"] = q["fp"] ?? "chrome"
-            if ["1", "true"].contains((q["insecure"] ?? q["allowinsecure"] ?? "").lowercased()) {
-                tls["allowInsecure"] = true
-            }
             if let alpn = q["alpn"] { tls["alpn"] = alpn.split(separator: ",").map(String.init) }
             stream["tlsSettings"] = tls
         } else {
@@ -149,22 +145,17 @@ enum ShareLinkToXray {
             break
         }
 
-        var user: [String: Any] = [
-            "id": uuid,
-            "encryption": q["encryption"] ?? "none",
-            "flow": q["flow"] ?? "",
-        ]
-        let packetEncoding = (q["packetencoding"] ?? "").lowercased()
-        if ["xudp", "packetaddr"].contains(packetEncoding) {
-            user["packetEncoding"] = packetEncoding
-        }
         var outbound: [String: Any] = [
             "protocol": "vless",
             "settings": [
                 "vnext": [[
                     "address": host,
                     "port": port,
-                    "users": [user],
+                    "users": [[
+                        "id": uuid,
+                        "encryption": q["encryption"] ?? "none",
+                        "flow": q["flow"] ?? "",
+                    ]],
                 ]]
             ],
             "streamSettings": stream,
