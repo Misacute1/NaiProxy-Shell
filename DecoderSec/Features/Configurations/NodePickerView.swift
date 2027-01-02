@@ -5,6 +5,7 @@
 
 import NetworkExtension
 import SwiftUI
+import UIKit
 
 struct NodePickerView: View {
     let configuration: Configuration
@@ -37,7 +38,9 @@ struct NodePickerView: View {
             let haystack = [node.displayName, node.address ?? "", node.proto ?? ""]
                 .joined(separator: " ").lowercased()
                 .components(separatedBy: separators).joined(separator: " ")
-            return tokens.allSatisfy { haystack.contains($0) }
+            // Compact form lets "hk01" match "hk-01" / "HK 01".
+            let compact = haystack.replacingOccurrences(of: " ", with: "")
+            return tokens.allSatisfy { haystack.contains($0) || compact.contains($0) }
         }
     }
 
@@ -52,6 +55,7 @@ struct NodePickerView: View {
         List {
             ForEach(nodes) { node in
                 Button {
+                    UISelectionFeedbackGenerator().selectionChanged()
                     let changed = selectedTag != node.tag
                     selectedTag = node.tag
                     XrayNodeSelection.setSelectedTag(node.tag, for: configuration.id)

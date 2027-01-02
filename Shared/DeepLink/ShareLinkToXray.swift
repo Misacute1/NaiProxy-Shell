@@ -88,8 +88,8 @@ enum ShareLinkToXray {
     // MARK: - Protocols
 
     private static func parseVLESS(_ url: URL, raw: String) throws -> ParsedNode {
-        let uuid = url.user ?? ""
-        guard !uuid.isEmpty, let host = url.host, let port = url.port ?? optionalPort(url) else {
+        let uuid = decodedCredential(url.user) ?? ""
+        guard !uuid.isEmpty, let host = url.host, let port = validPort(url.port) else {
             throw ShareLinkError.invalidURI
         }
         let q = queryDict(url)
@@ -175,8 +175,11 @@ enum ShareLinkToXray {
             throw ShareLinkError.invalidURI
         }
         let host = (obj["add"] as? String) ?? ""
-        let port = intValue(obj["port"]) ?? 443
+        guard !host.isEmpty, let port = validPort(intValue(obj["port"]) ?? 443) else {
+            throw ShareLinkError.invalidURI
+        }
         let uuid = (obj["id"] as? String) ?? ""
+        guard !uuid.isEmpty else { throw ShareLinkError.invalidURI }
         let name = (obj["ps"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? host
         let network = ((obj["net"] as? String) ?? "tcp").lowercased()
         let tls = ((obj["tls"] as? String) ?? "").lowercased()
@@ -190,11 +193,21 @@ enum ShareLinkToXray {
         } else {
             stream["security"] = "none"
         }
-        if network == "ws" {
+        switch network {
+        case "ws":
             stream["wsSettings"] = [
                 "path": (obj["path"] as? String) ?? "/",
                 "headers": ["Host": (obj["host"] as? String) ?? host],
             ]
+        case "grpc":
+            stream["grpcSettings"] = ["serviceName": (obj["path"] as? String) ?? ""]
+        case "httpupgrade", "http":
+            stream["httpupgradeSettings"] = [
+                "path": (obj["path"] as? String) ?? "/",
+                "host": (obj["host"] as? String) ?? host,
+            ]
+        default:
+            break
         }
 
         let outbound: [String: Any] = [
@@ -216,20 +229,48 @@ enum ShareLinkToXray {
     }
 
     private static func parseTrojan(_ url: URL) throws -> ParsedNode {
-        let password = url.user ?? ""
-        guard !password.isEmpty, let host = url.host else { throw ShareLinkError.invalidURI }
-        let port = url.port ?? 443
+        let password = decodedCredential(url.user) ?? ""
+        guard !password.isEmpty, let host = url.host,
+              let port = validPort(url.port ?? 443) else { throw ShareLinkError.invalidURI }
         let q = queryDict(url)
         let name = fragmentName(url) ?? host
+        let network = (q["type"] ?? q["network"] ?? "tcp").lowercased()
         var stream: [String: Any] = [
-            "network": (q["type"] ?? "tcp").lowercased(),
+            "network": network,
             "security": (q["security"] ?? "tls").lowercased(),
         ]
         if (stream["security"] as? String) == "tls" {
-            stream["tlsSettings"] = [
-                "serverName": q["sni"] ?? host,
+            var tls: [String: Any] = [
+                "serverName": q["sni"] ?? q["peer"] ?? host,
                 "fingerprint": q["fp"] ?? "chrome",
+                "allowInsecure": q["insecure"] == "1" || q["allowInsecure"] == "1",
             ]
+            if let alpn = q["alpn"] { tls["alpn"] = alpn.split(separator: ",").map(String.init) }
+            stream["tlsSettings"] = tls
+        }
+        // Trojan over ws/grpc/httpupgrade needs its transport settings,
+        // otherwise the core dials plain TCP and the node never connects.
+        switch network {
+        case "ws":
+            stream["wsSettings"] = [
+                "path": q["path"] ?? "/",
+                "headers": ["Host": q["host"] ?? q["sni"] ?? host],
+            ]
+        case "grpc":
+            stream["grpcSettings"] = ["serviceName": q["serviceName"] ?? q["path"] ?? ""]
+        case "httpupgrade", "http":
+            stream["httpupgradeSettings"] = [
+                "path": q["path"] ?? "/",
+                "host": q["host"] ?? q["sni"] ?? host,
+            ]
+        case "xhttp", "splithttp":
+            stream["xhttpSettings"] = [
+                "path": q["path"] ?? "/",
+                "host": q["host"] ?? q["sni"] ?? host,
+                "mode": q["mode"] ?? "auto",
+            ]
+        default:
+            break
         }
         let outbound: [String: Any] = [
             "protocol": "trojan",
@@ -249,8 +290,13 @@ enum ShareLinkToXray {
         // SIP002 ss://base64(method:pass)@host:port#name  OR ss://base64(method:pass@host:port)
         let name = fragmentName(url) ?? url.host ?? "Shadowsocks"
         if let host = url.host, let user = url.user {
-            let port = url.port ?? 8388
-            let decodedUser = user.removingPercentEncoding.flatMap { HappDeepLink.decodeBase64($0).flatMap { String(data: $0, encoding: .utf8) } } ?? user.removingPercentEncoding ?? user
+            guard let port = validPort(url.port ?? 8388) else { throw ShareLinkError.invalidURI }
+            let plainUser = user.removingPercentEncoding ?? user
+            // Plain method:password userinfo contains a colon; SIP002
+            // base64 userinfo never does. Prefer plain so a password
+            // that happens to base64-decode is not mangled.
+            let decodedUser = plainUser.contains(":") ? plainUser
+                : (HappDeepLink.decodeBase64(plainUser).flatMap { String(data: $0, encoding: .utf8) } ?? plainUser)
             let parts = decodedUser.split(separator: ":", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { throw ShareLinkError.invalidURI }
             return shadowsocksNode(method: parts[0], password: parts[1], host: host, port: port, name: name)
@@ -270,9 +316,17 @@ enum ShareLinkToXray {
         let userinfo = String(decoded[..<at])
         let hostport = String(decoded[decoded.index(after: at)...])
         let up = userinfo.split(separator: ":", maxSplits: 1).map(String.init)
-        let hp = hostport.split(separator: ":", maxSplits: 1).map(String.init)
-        guard up.count == 2, hp.count == 2, let port = Int(hp[1]) else { throw ShareLinkError.invalidURI }
-        return shadowsocksNode(method: up[0], password: up[1], host: hp[0], port: port, name: name)
+        // Host may be a bracketed IPv6 literal: split on the last colon.
+        guard let lastColon = hostport.lastIndex(of: ":"),
+              let port = validPort(Int(hostport[hostport.index(after: lastColon)...])) else {
+            throw ShareLinkError.invalidURI
+        }
+        var legacyHost = String(hostport[..<lastColon])
+        if legacyHost.hasPrefix("[") && legacyHost.hasSuffix("]") {
+            legacyHost = String(legacyHost.dropFirst().dropLast())
+        }
+        guard up.count == 2, !legacyHost.isEmpty else { throw ShareLinkError.invalidURI }
+        return shadowsocksNode(method: up[0], password: up[1], host: legacyHost, port: port, name: name)
     }
 
     private static func shadowsocksNode(method: String, password: String, host: String, port: Int, name: String) -> ParsedNode {
@@ -291,14 +345,13 @@ enum ShareLinkToXray {
     }
 
     private static func parseSocks(_ url: URL) throws -> ParsedNode {
-        guard let host = url.host else { throw ShareLinkError.invalidURI }
-        let port = url.port ?? 1080
+        guard let host = url.host, let port = validPort(url.port ?? 1080) else { throw ShareLinkError.invalidURI }
         let name = fragmentName(url) ?? host
         var users: [[String: Any]] = []
-        if let user = url.user {
+        if let user = decodedCredential(url.user) {
             users.append([
                 "user": user,
-                "pass": url.password ?? "",
+                "pass": decodedCredential(url.password) ?? "",
             ])
         }
         var server: [String: Any] = [
@@ -315,9 +368,8 @@ enum ShareLinkToXray {
 
     private static func parseHysteria2(_ url: URL) throws -> ParsedNode {
         // Xray outbound uses protocol "hysteria2" on recent cores.
-        let auth = url.user ?? ""
-        guard let host = url.host else { throw ShareLinkError.invalidURI }
-        let port = url.port ?? 443
+        let auth = decodedCredential(url.user) ?? ""
+        guard let host = url.host, let port = validPort(url.port ?? 443) else { throw ShareLinkError.invalidURI }
         let q = queryDict(url)
         let name = fragmentName(url) ?? host
         var stream: [String: Any] = [
@@ -364,8 +416,16 @@ enum ShareLinkToXray {
         return f.split(separator: "?", maxSplits: 1).first.map(String.init)
     }
 
-    private static func optionalPort(_ url: URL) -> Int? {
-        url.port
+    /// URL.user/password stay percent-encoded; credentials with
+    /// special characters must be decoded before handing to the core.
+    private static func decodedCredential(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        return raw.removingPercentEncoding ?? raw
+    }
+
+    private static func validPort(_ port: Int?) -> Int? {
+        guard let port, (1...65535).contains(port) else { return nil }
+        return port
     }
 
     private static func intValue(_ any: Any?) -> Int? {

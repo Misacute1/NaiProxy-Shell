@@ -360,8 +360,12 @@ struct HomeView: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: tunnel.status.isActive ? "power" : "bolt.fill")
-                    .font(.system(size: 15, weight: .bold))
+                if tunnel.status == .connecting || tunnel.status == .reasserting || tunnel.status == .disconnecting {
+                    ProgressView().tint(.white)
+                } else {
+                    Image(systemName: tunnel.status.isActive ? "power" : "bolt.fill")
+                        .font(.system(size: 15, weight: .bold))
+                }
                 Text(connectTitle)
                     .font(Brand.Font.display(17))
                     .tracking(0.6)
@@ -470,11 +474,18 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
+    // Parsing a 100+ node subscription on every 1s metrics tick is
+    // wasted work; cache by config identity + content + selection.
+    private static var nodeNameCache: (key: String, name: String?)?
     private var currentNodeName: String? {
         guard let active = store.active else { return nil }
-        let nodes = XrayNodeCatalog.nodes(from: active.content)
         let tag = XrayNodeSelection.selectedTag(for: active.id)
-        return (nodes.first { $0.tag == tag } ?? nodes.first)?.displayName
+        let key = "\(active.id)|\(active.content.hashValue)|\(tag ?? "")"
+        if let cached = Self.nodeNameCache, cached.key == key { return cached.name }
+        let nodes = XrayNodeCatalog.nodes(from: active.content)
+        let name = (nodes.first { $0.tag == tag } ?? nodes.first)?.displayName
+        Self.nodeNameCache = (key, name)
+        return name
     }
 
     private var modeBinding: Binding<ProxyMode> {
