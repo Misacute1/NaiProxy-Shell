@@ -110,6 +110,8 @@ enum ShareLinkToXray {
             return try parseAnyTLS(url)
         case "http", "https":
             return try parseHTTPProxy(url, tls: scheme == "https")
+        case "naive", "naive+https", "naive+quic":
+            return try parseNaive(url, quic: scheme == "naive+quic")
         default:
             throw ShareLinkError.unsupportedScheme(scheme)
         }
@@ -920,6 +922,39 @@ enum ShareLinkToXray {
                 ] as [String: Any],
             ]
         }
+        return ParsedNode(name: fragmentName(url) ?? host, outbound: outbound)
+    }
+
+    private static func parseNaive(_ url: URL, quic: Bool) throws -> ParsedNode {
+        // naive+https://user:pass@host:443#name (NaiveProxy).
+        // Xray has no naive; carried in Xray shape and mapped by
+        // SingBoxNormalizer (use the sing-box core). Previously
+        // dropped as unsupportedScheme.
+        guard let host = url.host,
+              let port = validPort(url.port ?? 443) else { throw ShareLinkError.invalidURI }
+        let q = queryDict(url)
+        var server: [String: Any] = ["address": host, "port": port]
+        if let user = decodedCredential(url.user), !user.isEmpty {
+            server["users"] = [["user": user, "pass": decodedCredential(url.password) ?? ""]]
+        }
+        var naive: [String: Any] = [:]
+        if quic || truthy(q["quic"]) { naive["quic"] = true }
+        if let cc = q["quic_congestion_control"] ?? q["congestion_control"], !cc.isEmpty {
+            naive["quicCongestionControl"] = cc
+        }
+        var stream: [String: Any] = [
+            "network": "tcp", "security": "tls",
+            "tlsSettings": [
+                "serverName": q["sni"] ?? host,
+                "allowInsecure": truthy(q["insecure"]) || truthy(q["allowinsecure"]),
+            ] as [String: Any],
+        ]
+        if !naive.isEmpty { stream["naiveSettings"] = naive }
+        let outbound: [String: Any] = [
+            "protocol": "naive",
+            "settings": ["servers": [server]],
+            "streamSettings": stream,
+        ]
         return ParsedNode(name: fragmentName(url) ?? host, outbound: outbound)
     }
 

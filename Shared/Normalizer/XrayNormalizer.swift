@@ -63,11 +63,30 @@ enum XrayNormalizer: JSONCoreNormalizer {
     }
 
     private static func sanitizeOutbounds(_ outbounds: [[String: Any]]) -> [[String: Any]] {
+        // Protocols Xray does not implement (carried in Xray shape
+        // for the sing-box core: tuic/anytls/wireguard/ssh/
+        // hysteria v1/naive) make Xray reject the WHOLE config,
+        // so one such node in a mixed subscription killed every
+        // node on the Xray core. Drop just those outbounds;
+        // routing rules pointing at them remap to the fallback.
+        let singOnly: Set<String> = ["tuic", "anytls", "wireguard", "ssh", "hysteria", "naive"]
+        let kept = outbounds.filter {
+            !singOnly.contains((($0["protocol"] as? String) ?? "").lowercased())
+        }
         // Duplicate outbound tags make Xray reject the whole
         // config. Keep the first (routing references resolve to
         // it) and rename later duplicates out of the way.
         var seen: Set<String> = []
-        return outbounds.map { outbound in
+        return kept.map { outbound in
+            var outbound = outbound
+            // Our sing-box carrier keys are unknown fields to Xray.
+            if var stream = outbound["streamSettings"] as? [String: Any] {
+                for key in ["hy2Settings", "tuicSettings", "hysteriaSettings",
+                            "wireguardSettings", "naiveSettings"] {
+                    stream.removeValue(forKey: key)
+                }
+                outbound["streamSettings"] = stream
+            }
             var copy = outbound
             copy.removeValue(forKey: "remark")
             copy.removeValue(forKey: "burstObservatory")

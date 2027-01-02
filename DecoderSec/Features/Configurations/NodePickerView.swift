@@ -144,6 +144,17 @@ struct NodePickerView: View {
                         Text("换个关键词试试")
                             .font(Brand.Font.mono(11))
                             .foregroundStyle(Brand.Color.secondaryText)
+                        Button {
+                            searchText = ""
+                        } label: {
+                            Text("清空搜索")
+                                .font(Brand.Font.mono(11, weight: .semibold))
+                                .foregroundStyle(Brand.Color.neon)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .background(Brand.Color.neon.opacity(0.12), in: Capsule())
+                                .overlay(Capsule().stroke(Brand.Color.neon.opacity(0.35), lineWidth: 0.8))
+                        }
                     }
                 }
                 .padding(24)

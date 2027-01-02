@@ -141,7 +141,7 @@ extension SingBoxNormalizer {
                 }
                 applyStream(&o, stream)
                 converted.append(o); proxyTags.append(tag)
-            case "trojan", "shadowsocks", "socks", "hysteria", "hysteria2", "tuic", "anytls", "wireguard", "ssh", "http":
+            case "trojan", "shadowsocks", "socks", "hysteria", "hysteria2", "tuic", "anytls", "wireguard", "ssh", "http", "naive":
                 guard let server = (settings["servers"] as? [[String: Any]])?.first else { continue }
                 var o: [String: Any] = [
                     "type": proto == "socks" ? "socks" : proto, "tag": tag,
@@ -265,6 +265,25 @@ extension SingBoxNormalizer {
                     // sing-box ssh wants user+password; applyStream
                     // dropped the username, so auth always failed.
                     o["user"] = server["user"] as? String ?? ""
+                } else if proto == "naive" {
+                    // sing-box naive: username/password + tls;
+                    // the generic password key must not leak.
+                    o.removeValue(forKey: "password")
+                    if let u = (server["users"] as? [[String: Any]])?.first {
+                        o["username"] = u["user"] as? String ?? ""
+                        o["password"] = u["pass"] as? String ?? ""
+                    }
+                    let tls = (stream["tlsSettings"] as? [String: Any]) ?? [:]
+                    var t: [String: Any] = ["enabled": true,
+                        "server_name": tls["serverName"] as? String ?? (server["address"] as? String ?? "")]
+                    if (tls["allowInsecure"] as? Bool) == true { t["insecure"] = true }
+                    o["tls"] = t
+                    if let naive = stream["naiveSettings"] as? [String: Any] {
+                        if (naive["quic"] as? Bool) == true { o["quic"] = true }
+                        if let cc = naive["quicCongestionControl"] as? String, !cc.isEmpty {
+                            o["quic_congestion_control"] = cc
+                        }
+                    }
                 } else if proto == "http" {
                     o.removeValue(forKey: "password")
                     if let u = (server["users"] as? [[String: Any]])?.first {
