@@ -85,31 +85,34 @@ struct ConfigurationsView: View {
             }
     }
 
+    @ViewBuilder
+    private var emptyOverlay: some View {
+        if store.configurationsForSelectedCore.isEmpty {
+            VStack(spacing: 10) {
+                Image(systemName: "doc.badge.plus")
+                    .font(.system(size: 26))
+                    .foregroundStyle(.secondary)
+                Text("还没有配置")
+                    .font(.headline)
+                Text("新建一个、导入文件，或添加订阅。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button("添加订阅") { showSubscribe = true }
+                    .buttonStyle(.borderedProminent)
+                    .padding(.top, 4)
+            }
+            .padding(20)
+        }
+    }
+
     var body: some View {
         List {
             ForEach(store.configurationsForSelectedCore) { config in
                 configRow(config)
             }
         }
-        .overlay {
-            if store.configurationsForSelectedCore.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "doc.badge.plus")
-                        .font(.system(size: 26))
-                        .foregroundStyle(.secondary)
-                    Text("还没有配置")
-                        .font(.headline)
-                    Text("新建一个、导入文件，或添加订阅。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    Button("添加订阅") { showSubscribe = true }
-                        .buttonStyle(.borderedProminent)
-                        .padding(.top, 4)
-                }
-                .padding(20)
-            }
-        }
+        .overlay { emptyOverlay }
 
         .scrollContentBackgroundIfAvailable()
         .background(Brand.Color.void.ignoresSafeArea())
