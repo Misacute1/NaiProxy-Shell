@@ -61,6 +61,7 @@ struct NodePickerView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
         List {
             ForEach(nodes) { node in
                 Button {
@@ -113,6 +114,7 @@ struct NodePickerView: View {
                     }
                     .padding(.vertical, 4)
                 }
+                .id(node.tag)
                 .accessibilityAddTraits(selectedTag == node.tag ? .isSelected : [])
                 .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selectedTag)
                 .listRowSeparatorTint(Brand.Color.hairline)
@@ -210,6 +212,14 @@ struct NodePickerView: View {
                     lineWidth: 0.9)
             )
                 .padding(.vertical, 8)
+        }
+        // With 100+ nodes the selected one is usually far below
+        // the fold; land on it instead of making the user hunt.
+        .onAppear {
+            if allNodes.contains(where: { $0.tag == selectedTag }) {
+                proxy.scrollTo(selectedTag, anchor: .center)
+            }
+        }
         }
     }
 }

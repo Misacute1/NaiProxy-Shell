@@ -848,8 +848,15 @@ enum ShareLinkToXray {
         if let mode = q["udp_relay_mode"] ?? q["udprelaymode"], !mode.isEmpty {
             tuic["udpRelayMode"] = mode
         }
-        if truthy(q["zero_rtt_handshake"]) || truthy(q["zero-rtt-handshake"]) {
+        // reduce_rtt is the spelling several panels use for the
+        // same 0-RTT handshake; heartbeat keeps NAT mappings
+        // alive on long-lived TUIC sessions. Both were dropped.
+        if truthy(q["zero_rtt_handshake"]) || truthy(q["zero-rtt-handshake"])
+            || truthy(q["reduce_rtt"]) || truthy(q["reduce-rtt"]) {
             tuic["zeroRttHandshake"] = true
+        }
+        if let v = durationString(q["heartbeat"]) {
+            tuic["heartbeat"] = v
         }
         if truthy(q["disable_sni"]) || truthy(q["disable-sni"]) {
             tuic["disableSNI"] = true
@@ -898,6 +905,27 @@ enum ShareLinkToXray {
         if let alpn = q["alpn"], !alpn.isEmpty {
             tls["alpn"] = alpn.split(separator: ",").map(String.init)
         }
+        // Idle-session tuning (idle_session_check_interval /
+        // idle_session_timeout / min_idle_session) was dropped;
+        // servers that expect the client to keep idle sessions
+        // warm churned connections instead.
+        var anytls: [String: Any] = [:]
+        if let v = durationString(q["idle_session_check_interval"] ?? q["idle-session-check-interval"]) {
+            anytls["idleSessionCheckInterval"] = v
+        }
+        if let v = durationString(q["idle_session_timeout"] ?? q["idle-session-timeout"]) {
+            anytls["idleSessionTimeout"] = v
+        }
+        if let raw = q["min_idle_session"] ?? q["min-idle-session"],
+           let v = Int(raw), v >= 0 {
+            anytls["minIdleSession"] = v
+        }
+        var stream: [String: Any] = [
+            "network": "tcp",
+            "security": "tls",
+            "tlsSettings": tls,
+        ]
+        if !anytls.isEmpty { stream["anytlsSettings"] = anytls }
         let outbound: [String: Any] = [
             "protocol": "anytls",
             "settings": [
@@ -907,11 +935,7 @@ enum ShareLinkToXray {
                     "password": password,
                 ]]
             ],
-            "streamSettings": [
-                "network": "tcp",
-                "security": "tls",
-                "tlsSettings": tls,
-            ],
+            "streamSettings": stream,
         ]
         return ParsedNode(name: name, outbound: outbound)
     }
@@ -944,6 +968,12 @@ enum ShareLinkToXray {
             wg["preSharedKey"] = psk
         }
         if let mtu = q["mtu"], let v = Int(mtu), v > 0 { wg["mtu"] = v }
+        // Persistent keepalive (NAT traversal) was dropped, so
+        // tunnels behind NAT went silent until re-handshake.
+        if let raw = q["keepalive"] ?? q["persistent_keepalive"] ?? q["persistent-keepalive"],
+           let v = Int(raw), v > 0 {
+            wg["persistentKeepalive"] = v
+        }
         if let reserved = q["reserved"], !reserved.isEmpty {
             let bytes = reserved.split(separator: ",")
                 .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
@@ -965,6 +995,23 @@ enum ShareLinkToXray {
         // SingBoxNormalizer maps to a sing-box ssh outbound.
         guard let host = url.host,
               let port = validPort(url.port ?? 22) else { throw ShareLinkError.invalidURI }
+        let q = queryDict(url)
+        // Key-auth SSH links carry private_key (percent-encoded
+        // PEM) instead of a password; dropping it left only an
+        // empty password and auth always failed.
+        var ssh: [String: Any] = [:]
+        if let key = q["private_key"] ?? q["privatekey"], !key.isEmpty {
+            ssh["privateKey"] = key
+        }
+        if let pass = q["private_key_passphrase"] ?? q["passphrase"], !pass.isEmpty {
+            ssh["privateKeyPassphrase"] = pass
+        }
+        if let hostKey = q["host_key"] ?? q["hostkey"], !hostKey.isEmpty {
+            ssh["hostKey"] = hostKey.split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        var stream: [String: Any] = ["network": "tcp"]
+        if !ssh.isEmpty { stream["sshSettings"] = ssh }
         let outbound: [String: Any] = [
             "protocol": "ssh",
             "settings": ["servers": [[
@@ -972,7 +1019,7 @@ enum ShareLinkToXray {
                 "user": decodedCredential(url.user) ?? "",
                 "password": decodedCredential(url.password) ?? "",
             ]]],
-            "streamSettings": ["network": "tcp"],
+            "streamSettings": stream,
         ]
         return ParsedNode(name: fragmentName(url) ?? host, outbound: outbound)
     }
@@ -1042,6 +1089,21 @@ enum ShareLinkToXray {
     /// gRPC share links carry mode=gun|multi and authority=…;
     /// dropping them dialed gun mode with the dial host as
     /// :authority, which multi-mode / CDN-fronted servers reject.
+    /// Panels emit durations as bare seconds ("30") or with a
+    /// unit ("30s" / "1m"); sing-box wants a unit string.
+    private static func durationString(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let v = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !v.isEmpty else { return nil }
+        if Int(v) != nil { return "\(v)s" }
+        let units = ["ms", "s", "m", "h"]
+        if units.contains(where: { v.hasSuffix($0) }),
+           Double(v.dropLast(v.hasSuffix("ms") ? 2 : 1)) != nil {
+            return v
+        }
+        return nil
+    }
+
     private static func grpcSettings(_ q: [String: String]) -> [String: Any] {
         var grpc: [String: Any] = [
             "serviceName": q["servicename"] ?? q["path"] ?? "",

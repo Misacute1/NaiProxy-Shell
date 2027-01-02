@@ -191,6 +191,17 @@ extension SingBoxNormalizer {
                     if (tls["allowInsecure"] as? Bool) == true { t["insecure"] = true }
                     if let alpn = tls["alpn"] as? [String], !alpn.isEmpty { t["alpn"] = alpn }
                     o["tls"] = t
+                    if let anytls = stream["anytlsSettings"] as? [String: Any] {
+                        if let v = anytls["idleSessionCheckInterval"] as? String, !v.isEmpty {
+                            o["idle_session_check_interval"] = v
+                        }
+                        if let v = anytls["idleSessionTimeout"] as? String, !v.isEmpty {
+                            o["idle_session_timeout"] = v
+                        }
+                        if let v = intVal(anytls["minIdleSession"]) {
+                            o["min_idle_session"] = v
+                        }
+                    }
                 } else if proto == "tuic" {
                     o["uuid"] = server["uuid"] as? String ?? ""
                     let tls = (stream["tlsSettings"] as? [String: Any]) ?? [:]
@@ -208,6 +219,9 @@ extension SingBoxNormalizer {
                         }
                         if (tuic["zeroRttHandshake"] as? Bool) == true {
                             o["zero_rtt_handshake"] = true
+                        }
+                        if let hb = tuic["heartbeat"] as? String, !hb.isEmpty {
+                            o["heartbeat"] = hb
                         }
                         if (tuic["disableSNI"] as? Bool) == true {
                             var t2 = (o["tls"] as? [String: Any]) ?? [:]
@@ -275,6 +289,9 @@ extension SingBoxNormalizer {
                         o["pre_shared_key"] = psk
                     }
                     if let mtu = intVal(wg["mtu"]) { o["mtu"] = mtu }
+                    if let ka = intVal(wg["persistentKeepalive"]), ka > 0 {
+                        o["persistent_keepalive_interval"] = ka
+                    }
                     if let raw = wg["reserved"] as? [Any] {
                         let reserved = raw.compactMap { intVal($0) }
                         if reserved.count == 3 { o["reserved"] = reserved }
@@ -283,6 +300,17 @@ extension SingBoxNormalizer {
                     // sing-box ssh wants user+password; applyStream
                     // dropped the username, so auth always failed.
                     o["user"] = server["user"] as? String ?? ""
+                    if let ssh = stream["sshSettings"] as? [String: Any] {
+                        if let key = ssh["privateKey"] as? String, !key.isEmpty {
+                            o["private_key"] = key
+                        }
+                        if let pass = ssh["privateKeyPassphrase"] as? String, !pass.isEmpty {
+                            o["private_key_passphrase"] = pass
+                        }
+                        if let hostKey = ssh["hostKey"] as? [String], !hostKey.isEmpty {
+                            o["host_key"] = hostKey
+                        }
+                    }
                 } else if proto == "naive" {
                     // sing-box naive: username/password + tls;
                     // the generic password key must not leak.

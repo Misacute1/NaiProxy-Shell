@@ -82,7 +82,8 @@ enum XrayNormalizer: JSONCoreNormalizer {
             // Our sing-box carrier keys are unknown fields to Xray.
             if var stream = outbound["streamSettings"] as? [String: Any] {
                 for key in ["hy2Settings", "tuicSettings", "hysteriaSettings",
-                            "wireguardSettings", "naiveSettings", "ssrSettings"] {
+                            "wireguardSettings", "naiveSettings", "ssrSettings",
+                            "anytlsSettings", "sshSettings"] {
                     stream.removeValue(forKey: key)
                 }
                 outbound["streamSettings"] = stream
