@@ -19,8 +19,9 @@ struct NodePickerView: View {
     // re-hashing a 100+ node subscription each time is wasted work.
     @State private var allNodes: [XrayNode]
 
-    init(configuration: Configuration) {
+    init(configuration: Configuration, isSheet: Bool = false) {
         self.configuration = configuration
+        self.isSheet = isSheet
         _selectedTag = State(initialValue: XrayNodeSelection.validTag(for: configuration.id, content: configuration.content)
             ?? "proxy")
         _allNodes = State(initialValue: XrayNodeCatalog.nodes(from: configuration.content))
