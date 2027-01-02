@@ -130,6 +130,13 @@ extension SingBoxNormalizer {
                         o["flow"] = flow == "xtls-rprx-vision-udp443"
                             ? "xtls-rprx-vision" : flow
                     }
+                    // packetEncoding (xudp/packetaddr) selects UDP
+                    // framing; sing-box spells it packet_encoding
+                    // and only accepts those two values.
+                    let pe = ((user["packetEncoding"] as? String) ?? "").lowercased()
+                    if ["xudp", "packetaddr"].contains(pe) {
+                        o["packet_encoding"] = pe
+                    }
                 } else {
                     o["alter_id"] = intVal(user["alterId"]) ?? 0
                     // Xray vmess security "zero" is sing-box "none";
@@ -141,7 +148,7 @@ extension SingBoxNormalizer {
                 }
                 applyStream(&o, stream)
                 converted.append(o); proxyTags.append(tag)
-            case "trojan", "shadowsocks", "shadowsocksr", "socks", "hysteria", "hysteria2", "tuic", "anytls", "wireguard", "ssh", "http", "naive", "snell":
+            case "trojan", "shadowsocks", "shadowsocksr", "socks", "hysteria", "hysteria2", "tuic", "anytls", "wireguard", "ssh", "http", "naive", "snell", "shadowtls":
                 guard let server = (settings["servers"] as? [[String: Any]])?.first else { continue }
                 var o: [String: Any] = [
                     "type": proto == "socks" ? "socks" : proto, "tag": tag,
@@ -263,6 +270,9 @@ extension SingBoxNormalizer {
                                     .replacingOccurrences(of: "-", with: ":")
                             }
                         }
+                        if let hop = hy2["hopInterval"] as? String, !hop.isEmpty {
+                            o["hop_interval"] = hop
+                        }
                         if let up = intVal(hy2["upMbps"]) { o["up_mbps"] = up }
                         if let down = intVal(hy2["downMbps"]) { o["down_mbps"] = down }
                         if let pin = hy2["pinSHA256"] as? String, !pin.isEmpty {
@@ -344,6 +354,18 @@ extension SingBoxNormalizer {
                             o["obfs_host"] = h
                         }
                         if (snell["reuse"] as? Bool) == true { o["reuse"] = true }
+                    }
+                } else if proto == "shadowtls" {
+                    // sing-box shadowtls: version + password + tls
+                    // handshake server name; password key stays.
+                    let tls = (stream["tlsSettings"] as? [String: Any]) ?? [:]
+                    var t: [String: Any] = ["enabled": true,
+                        "server_name": tls["serverName"] as? String ?? (server["address"] as? String ?? "")]
+                    if (tls["allowInsecure"] as? Bool) == true { t["insecure"] = true }
+                    o["tls"] = t
+                    if let st = stream["shadowtlsSettings"] as? [String: Any],
+                       let v = intVal(st["version"]), (1...3).contains(v) {
+                        o["version"] = v
                     }
                 } else if proto == "http" {
                     o.removeValue(forKey: "password")

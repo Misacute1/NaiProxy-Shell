@@ -114,6 +114,8 @@ enum ShareLinkToXray {
             return try parseHTTPProxy(url, tls: scheme == "https")
         case "snell":
             return try parseSnell(url)
+        case "shadowtls", "shadow-tls":
+            return try parseShadowTLS(url)
         case "naive", "naive+https", "naive+quic":
             return try parseNaive(url, quic: scheme == "naive+quic")
         default:
@@ -221,17 +223,25 @@ enum ShareLinkToXray {
             break
         }
 
+        var user: [String: Any] = [
+            "id": uuid,
+            "encryption": q["encryption"] ?? "none",
+            "flow": q["flow"] ?? "",
+        ]
+        // packetEncoding=xudp/packetaddr selects UDP packet
+        // framing; dropping it silently broke UDP (games/DNS)
+        // on panels that require XUDP.
+        let packetEncoding = (q["packetencoding"] ?? "").lowercased()
+        if ["xudp", "packetaddr"].contains(packetEncoding) {
+            user["packetEncoding"] = packetEncoding
+        }
         var outbound: [String: Any] = [
             "protocol": "vless",
             "settings": [
                 "vnext": [[
                     "address": host,
                     "port": port,
-                    "users": [[
-                        "id": uuid,
-                        "encryption": q["encryption"] ?? "none",
-                        "flow": q["flow"] ?? "",
-                    ]],
+                    "users": [user],
                 ]]
             ],
             "streamSettings": stream,
@@ -766,6 +776,12 @@ enum ShareLinkToXray {
         // them the core cannot pace brutal congestion control.
         if let up = q["upmbps"] ?? q["up_mbps"], let v = Int(up), v > 0 { hy2["upMbps"] = v }
         if let down = q["downmbps"] ?? q["down_mbps"], let v = Int(down), v > 0 { hy2["downMbps"] = v }
+        // hopInterval paces port hopping; without it the core
+        // hops at its own default and hopping servers that
+        // expect the panel interval drop the session.
+        if let v = durationString(q["hopinterval"] ?? q["hop_interval"]) {
+            hy2["hopInterval"] = v
+        }
         if !hy2.isEmpty { stream["hy2Settings"] = hy2 }
         let outbound: [String: Any] = [
             "protocol": "hysteria2",
@@ -1145,6 +1161,44 @@ enum ShareLinkToXray {
             settings["extra"] = obj
         }
         return settings
+    }
+
+    private static func parseShadowTLS(_ url: URL) throws -> ParsedNode {
+        // shadowtls://password@host:port?version=3&sni=…#name
+        // ShadowTLS nodes were dropped as unsupportedScheme.
+        // Xray has no ShadowTLS; carried in Xray shape and
+        // mapped by SingBoxNormalizer (use the sing-box core).
+        let stUser = decodedCredential(url.user) ?? ""
+        let password = decodedCredential(url.password).map { "\(stUser):\($0)" } ?? stUser
+        guard let host = url.host,
+              let port = validPort(url.port ?? 443) else { throw ShareLinkError.invalidURI }
+        let q = queryDict(url)
+        let name = fragmentName(url) ?? host
+        var st: [String: Any] = [:]
+        if let v = Int(q["version"] ?? ""), (1...3).contains(v) {
+            st["version"] = v
+        }
+        var stream: [String: Any] = [
+            "network": "tcp",
+            "security": "tls",
+            "tlsSettings": [
+                "serverName": q["sni"] ?? q["peer"] ?? host,
+                "allowInsecure": truthy(q["insecure"]) || truthy(q["allowinsecure"]) || truthy(q["allow_insecure"]),
+            ],
+        ]
+        if !st.isEmpty { stream["shadowtlsSettings"] = st }
+        let outbound: [String: Any] = [
+            "protocol": "shadowtls",
+            "settings": [
+                "servers": [[
+                    "address": host,
+                    "port": port,
+                    "password": password,
+                ]]
+            ],
+            "streamSettings": stream,
+        ]
+        return ParsedNode(name: name, outbound: outbound)
     }
 
     private static func grpcSettings(_ q: [String: String]) -> [String: Any] {

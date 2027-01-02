@@ -56,6 +56,7 @@ struct NodePickerView: View {
         case "hysteria2": return "HY2"
         case "hysteria": return "HY"
         case "anytls": return "ATLS"
+        case "shadowtls": return "STLS"
         default: return proto.uppercased()
         }
     }
