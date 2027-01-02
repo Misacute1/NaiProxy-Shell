@@ -26,14 +26,17 @@ struct NodePickerView: View {
 
     private var nodes: [XrayNode] {
         let all = allNodes
+        // Punctuation between words ("法国，orange" / "hk-01") must
+        // not become part of a token; normalize both sides the same.
+        let separators = CharacterSet.whitespacesAndNewlines
+            .union(CharacterSet(charactersIn: ",，。、/|_-·:：;；()（）[]【】"))
         let tokens = searchText.lowercased()
-            .split(whereSeparator: { $0.isWhitespace }).map(String.init)
+            .components(separatedBy: separators).filter { !$0.isEmpty }
         guard !tokens.isEmpty else { return all }
-        // Multi-word search ("法国 orange") must match token by token;
-        // a single contains() on the whole phrase never matched.
         return all.filter { node in
             let haystack = [node.displayName, node.address ?? "", node.proto ?? ""]
                 .joined(separator: " ").lowercased()
+                .components(separatedBy: separators).joined(separator: " ")
             return tokens.allSatisfy { haystack.contains($0) }
         }
     }
@@ -125,7 +128,7 @@ struct NodePickerView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            Text(tunnel.status.isActive ? "点选节点后自动重连生效。" : "点选节点后，连接时生效。")
+            Text("\(nodes.count) 个节点 · " + (tunnel.status.isActive ? "点选后自动重连生效。" : "点选后连接时生效。"))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.vertical, 8)

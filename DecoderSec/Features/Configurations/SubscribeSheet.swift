@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct SubscribeSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -25,6 +26,8 @@ struct SubscribeSheet: View {
                     .font(Brand.Font.mono(13))
                     .foregroundStyle(Brand.Color.primaryText)
                     .padding(14)
+                    // Keep long links clear of the trailing clear button.
+                    .padding(.trailing, raw.isEmpty ? 0 : 28)
                     .brandPanel(cornerRadius: 12)
                     .focused($focused)
                     .textInputAutocapitalization(.never)
@@ -41,6 +44,22 @@ struct SubscribeSheet: View {
                             .accessibilityLabel("清空")
                         }
                     }
+
+                Button {
+                    if let pasted = UIPasteboard.general.string {
+                        raw = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+                        localError = nil
+                    }
+                } label: {
+                    Label("从剪贴板粘贴", systemImage: "doc.on.clipboard")
+                        .font(Brand.Font.callout(14))
+                        .foregroundStyle(Brand.Color.neon)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(Brand.Color.neon.opacity(0.14), in: Capsule())
+                        .overlay(Capsule().stroke(Brand.Color.hairline, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
 
                 if let localError {
                     Text(localError)
@@ -98,13 +117,26 @@ struct SubscribeSheet: View {
 
     static func parse(_ raw: String) -> URL? {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Pasted text often carries a label around the link
-        // ("订阅: https://…"): pull out the first :// token instead
-        // of rejecting the whole paste.
-        if trimmed.contains(where: { $0.isWhitespace }),
-           let token = trimmed.split(whereSeparator: { $0.isWhitespace })
-               .first(where: { $0.contains("://") }) {
-            trimmed = String(token).trimmingCharacters(in: CharacterSet(charactersIn: "\"<>，。；;"))
+        // Pasted text often carries a label glued to the link with
+        // no space ("订阅:https://…。"): locate ://, walk back over
+        // scheme letters, then cut at whitespace and strip trailing
+        // sentence punctuation instead of rejecting the paste.
+        if let sep = trimmed.range(of: "://") {
+            var start = sep.lowerBound
+            while start > trimmed.startIndex {
+                let prev = trimmed.index(before: start)
+                let c = trimmed[prev]
+                guard c.isASCII, c.isLetter || c.isNumber || c == "+" || c == "-" || c == "." else { break }
+                start = prev
+            }
+            var token = String(trimmed[start...])
+            // Only cut trailing prose when a label preceded the link;
+            // a bare share link may carry spaces in its #name fragment.
+            if start != trimmed.startIndex,
+               let cut = token.firstIndex(where: { $0.isWhitespace }) {
+                token = String(token[..<cut])
+            }
+            trimmed = token.trimmingCharacters(in: CharacterSet(charactersIn: "\"<>，。；;、）)】]」』"))
         }
         guard !trimmed.isEmpty else { return nil }
         // Fallback for links with spaces/non-ASCII names: encode only

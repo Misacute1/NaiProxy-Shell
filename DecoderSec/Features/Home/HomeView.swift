@@ -8,6 +8,7 @@
 import NetworkExtension
 import SwiftUI
 import Combine
+import UIKit
 
 struct HomeView: View {
     @EnvironmentObject private var appState: AppState
@@ -352,6 +353,7 @@ struct HomeView: View {
 
     private var connectControl: some View {
         Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             guard let active = store.active else { return }
             Task { @MainActor in
                 await tunnel.setEnabled(!tunnel.status.isActive, configuration: active)
@@ -443,6 +445,7 @@ struct HomeView: View {
     private func coreChip(_ core: CoreType) -> some View {
         let selected = store.selectedCore == core
         return Button {
+            UISelectionFeedbackGenerator().selectionChanged()
             if tunnel.status.isActive {
                 coreSwitchBlocked = true
             } else {
