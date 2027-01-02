@@ -105,18 +105,62 @@ enum XrayNodeSelection {
         guard var root = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
             return json
         }
-        var routing = (root["routing"] as? [String: Any]) ?? [:]
-        var rules = (routing["rules"] as? [[String: Any]]) ?? []
-        for idx in rules.indices {
-            var rule = rules[idx]
-            if let outbound = rule["outboundTag"] as? String,
-               outbound == "proxy" || nodes.contains(where: { $0.tag == outbound }) {
-                rule["outboundTag"] = tag
-                rules[idx] = rule
+        // Native sing-box configs have no Xray "routing" object.
+        // Adding one here left an unknown top-level field in the
+        // JSON handed to sing-box (strict decoder), and the
+        // selector default / route.final never moved, so picking
+        // a node in a native sing-box config did nothing.
+        if var outbounds = root["outbounds"] as? [[String: Any]] {
+            for idx in outbounds.indices {
+                let type = ((outbounds[idx]["type"] as? String) ?? "").lowercased()
+                guard type == "selector" || type == "urltest" else { continue }
+                if let members = outbounds[idx]["outbounds"] as? [String],
+                   members.contains(tag) {
+                    outbounds[idx]["default"] = tag
+                }
             }
+            root["outbounds"] = outbounds
         }
-        routing["rules"] = rules
-        root["routing"] = routing
+        if var route = root["route"] as? [String: Any] {
+            if let final = route["final"] as? String,
+               nodes.contains(where: { $0.tag == final }) {
+                route["final"] = tag
+            }
+            if var rules = route["rules"] as? [[String: Any]] {
+                for idx in rules.indices {
+                    if let outbound = rules[idx]["outbound"] as? String,
+                       nodes.contains(where: { $0.tag == outbound }) {
+                        rules[idx]["outbound"] = tag
+                    }
+                }
+                route["rules"] = rules
+            }
+            root["route"] = route
+        }
+        // Only touch Xray routing when the config actually has it;
+        // never invent it for native sing-box configs. An Xray
+        // config with no routing at all gets a catch-all to the
+        // selected node, otherwise the normalizer fallback picks
+        // the first node and the selection is ignored.
+        let isXrayStyle = (root["outbounds"] as? [[String: Any]])?
+            .contains { $0["protocol"] != nil } ?? false
+        if root["routing"] == nil, isXrayStyle {
+            root["routing"] = ["rules": [[
+                "type": "field", "outboundTag": tag, "network": "tcp,udp",
+            ]]]
+        } else if var routing = root["routing"] as? [String: Any] {
+            var rules = (routing["rules"] as? [[String: Any]]) ?? []
+            for idx in rules.indices {
+                var rule = rules[idx]
+                if let outbound = rule["outboundTag"] as? String,
+                   outbound == "proxy" || nodes.contains(where: { $0.tag == outbound }) {
+                    rule["outboundTag"] = tag
+                    rules[idx] = rule
+                }
+            }
+            routing["rules"] = rules
+            root["routing"] = routing
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]),
               let out = String(data: data, encoding: .utf8) else {
             return json

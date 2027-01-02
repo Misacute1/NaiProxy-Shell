@@ -473,13 +473,19 @@ struct HomeView: View {
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity)
                 .background(
-                    selected ? Brand.Color.neon : Brand.Color.surface,
+                    selected
+                        ? AnyShapeStyle(LinearGradient(
+                            colors: [Brand.Color.neon, Brand.Color.neonDim],
+                            startPoint: .topLeading, endPoint: .bottomTrailing))
+                        : AnyShapeStyle(Brand.Color.surface),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(selected ? Brand.Color.neon : Brand.Color.hairline, lineWidth: 1)
+                        .stroke(selected ? SwiftUI.Color.white.opacity(0.55) : Brand.Color.hairline, lineWidth: 1)
                 )
+                .shadow(color: selected ? Brand.Color.neon.opacity(0.35) : .clear,
+                        radius: 8, x: 0, y: 4)
         }
         .buttonStyle(.plain)
     }

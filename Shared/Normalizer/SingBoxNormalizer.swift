@@ -250,24 +250,61 @@ extension SingBoxNormalizer {
     /// Native sing-box config: decoderMode was previously left in the JSON
     /// (strict decoder rejects unknown fields) and the mode never applied.
     private static func applyModeToNativeConfig(_ root: inout [String: Any], decoderMode: String) {
+        // Leftover Xray "routing" is an unknown field for sing-box's
+        // strict decoder; drop it on the native path too.
+        root.removeValue(forKey: "routing")
         var outbounds = (root["outbounds"] as? [[String: Any]]) ?? []
         func tagOf(_ o: [String: Any]) -> String? { o["tag"] as? String }
-        let directTag = outbounds.first { ($0["type"] as? String) == "direct" }.flatMap(tagOf) ?? "direct"
-        if !outbounds.contains(where: { tagOf($0) == directTag }) {
+        func typeOf(_ o: [String: Any]) -> String {
+            ((o["type"] as? String) ?? "").lowercased()
+        }
+        // A proxy node may own the literal tag "direct"; reusing it
+        // as the direct outbound made direct mode proxy everything
+        // (and no real direct outbound was ever added).
+        let directTag: String
+        if let existing = outbounds.first(where: { typeOf($0) == "direct" }).flatMap(tagOf),
+           !existing.isEmpty {
+            directTag = existing
+        } else {
+            var candidate = "direct"
+            var n = 2
+            while outbounds.contains(where: { tagOf($0) == candidate }) {
+                candidate = "direct-\(n)"; n += 1
+            }
+            directTag = candidate
             outbounds.append(["type": "direct", "tag": directTag])
             root["outbounds"] = outbounds
         }
-        let proxyTag = outbounds.first {
-            let t = ($0["type"] as? String) ?? ""
-            return !["direct", "block", "dns"].contains(t)
-        }.flatMap(tagOf)
         var route = (root["route"] as? [String: Any]) ?? [:]
+        // Preserve an existing final that already points at a real
+        // proxy/selector (node selection rewrites it / the selector
+        // default); forcing the first outbound undid the selection.
+        let existingFinal = route["final"] as? String
+        let existingFinalType = existingFinal.flatMap { tag in
+            outbounds.first { tagOf($0) == tag }.map(typeOf)
+        }
+        let proxyTag: String?
+        if let existingFinal, let existingFinalType,
+           !["direct", "block", "dns"].contains(existingFinalType) {
+            proxyTag = existingFinal
+        } else {
+            proxyTag = outbounds.first {
+                !["direct", "block", "dns"].contains(typeOf($0))
+            }.flatMap(tagOf)
+        }
         switch decoderMode {
         case "direct":
             route["final"] = directTag
         case "rule":
             if let proxyTag { route["final"] = proxyTag }
             var rules = (route["rules"] as? [[String: Any]]) ?? []
+            // Idempotent: re-normalizing an already-normalized
+            // config used to stack another copy of our rules.
+            rules.removeAll { rule in
+                ((rule["ip_is_private"] as? Bool) == true
+                    || (rule["domain_suffix"] as? [String]) == ["cn"])
+                    && (rule["outbound"] as? String) == directTag
+            }
             let ours: [[String: Any]] = [
                 ["ip_is_private": true, "outbound": directTag],
                 ["domain_suffix": ["cn"], "outbound": directTag],

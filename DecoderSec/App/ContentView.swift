@@ -314,7 +314,15 @@ private struct DashboardTabView: View {
                 .foregroundStyle(Brand.Color.secondaryText)
                 .lineLimit(1)
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(SwiftUI.Color.white.opacity(0.38),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .stroke(SwiftUI.Color.white.opacity(0.55), lineWidth: 0.8))
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title) \(value) \(sub)")
     }
 
     private var statusText: String {
