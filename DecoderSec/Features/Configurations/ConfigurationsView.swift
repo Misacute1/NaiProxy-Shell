@@ -106,22 +106,8 @@ struct ConfigurationsView: View {
         }
     }
 
-    var body: some View {
-        List {
-            ForEach(store.configurationsForSelectedCore) { config in
-                configRow(config)
-            }
-        }
-        .overlay { emptyOverlay }
-
-        .scrollContentBackgroundIfAvailable()
-        .background(Brand.Color.void.ignoresSafeArea())
-        .refreshable {
-            await refreshSubscriptions()
-        }
-        .navigationTitle("\(store.selectedCore.displayName) 配置")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+    @ToolbarContentBuilder
+    private var addToolbar: some ToolbarContent {
             ToolbarItem(placement: .navigationBarTrailing) {
                 if isDownloading {
                     ProgressView()
@@ -154,7 +140,24 @@ struct ConfigurationsView: View {
                     }
                 }
             }
+    }
+
+    var body: some View {
+        List {
+            ForEach(store.configurationsForSelectedCore) { config in
+                configRow(config)
+            }
         }
+        .overlay { emptyOverlay }
+
+        .scrollContentBackgroundIfAvailable()
+        .background(Brand.Color.void.ignoresSafeArea())
+        .refreshable {
+            await refreshSubscriptions()
+        }
+        .navigationTitle("\(store.selectedCore.displayName) 配置")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { addToolbar }
         .sheet(isPresented: $showSubscribe) {
             SubscribeSheet()
         }
