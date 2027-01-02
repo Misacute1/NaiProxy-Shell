@@ -19,9 +19,9 @@ struct ContentView: View {
         ZStack {
             Brand.Color.void.ignoresSafeArea()
 
-            if tunnel.coreRunning && !minimized {
-                RunningRootView()
-            } else {
+            // No full-screen takeover on connect: the proxy page
+            // must stay reachable/scrollable in every state.
+            if true {
                 TabView {
                     HomeView()
                         .tabItem { Label("代理", systemImage: "shield.lefthalf.filled") }

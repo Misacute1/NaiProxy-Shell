@@ -820,23 +820,15 @@ struct HomeView: View {
                     testTask = nil
                 }
             }
-            // Pre-resolve every host off the clock.
-            var resolved: [String: String] = [:]
-            await withTaskGroup(of: (String, String?).self) { group in
-                for entry in entries {
-                    group.addTask { (entry.key, await Self.resolveHost(entry.host)) }
-                }
-                while let (key, ip) = await group.next() {
-                    if let ip { resolved[key] = ip }
-                }
-            }
-            guard generation == testGeneration, !Task.isCancelled else { return }
+            // No pre-resolve phase: getaddrinfo has no timeout and
+            // with a dead tunnel it hung the whole test at 0/51.
+            // Each probe resolves its own host with a hard cap.
             let maxConcurrent = 3
             var nextIndex = 0
             var buffer: [String: LatencyState] = [:]
             await withTaskGroup(of: ([String], Int?).self) { group in
                 func probe(_ entry: LatencyEntry) async -> ([String], Int?) {
-                    guard let ip = resolved[entry.key] else { return (entry.ids, nil) }
+                    guard let ip = await Self.resolveHost(entry.host) else { return (entry.ids, nil) }
                     var best: Int?
                     for _ in 0..<2 {
                         if Task.isCancelled { break }
@@ -856,12 +848,10 @@ struct HomeView: View {
                         break
                     }
                     for id in ids { buffer[id] = ms.map(LatencyState.ms) ?? .timeout }
-                    if buffer.count >= 9 {
-                        var merged = latencies
-                        for (k, v) in buffer { merged[k] = v }
-                        latencies = merged
-                        buffer.removeAll(keepingCapacity: true)
-                    }
+                    var merged = latencies
+                    for (k, v) in buffer { merged[k] = v }
+                    latencies = merged
+                    buffer.removeAll(keepingCapacity: true)
                     if nextIndex < entries.count {
                         let entry = entries[nextIndex]; nextIndex += 1
                         group.addTask { await probe(entry) }
@@ -889,7 +879,9 @@ struct HomeView: View {
         let cached = resolveCache[host]
         resolveCacheLock.unlock()
         if let cached { return cached }
-        let ip = await Task.detached(priority: .userInitiated) { () -> String? in
+        let ip = await withTaskGroup(of: String?.self) { group -> String? in
+            group.addTask {
+                await Task.detached(priority: .userInitiated) { () -> String? in
             var hints = addrinfo()
             hints.ai_family = AF_INET
             hints.ai_socktype = SOCK_STREAM
@@ -900,7 +892,16 @@ struct HomeView: View {
             var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
             guard inet_ntop(AF_INET, &addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil else { return nil }
             return String(cString: buf)
-        }.value
+                }.value
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
         if let ip {
             resolveCacheLock.lock()
             resolveCache[host] = ip
@@ -968,7 +969,7 @@ struct HomeView: View {
             do {
                 let url = try SubscriptionURLResolver.resolve(raw)
                 let result = try await SubscriptionImporter.fetch(from: url)
-                store.update(config, content: applyRoutingIfNeeded(content: result.content, core: config.coreType))
+                store.update(config, name: result.name, content: applyRoutingIfNeeded(content: result.content, core: config.coreType))
                 syncAdditionalProfiles(from: result, base: config, resolvedURL: url.absoluteString)
                 rebuildGroups()
             } catch {
@@ -1182,9 +1183,6 @@ struct HomeView: View {
         }
         if !name.isEmpty, !looksLikeURL, !matchesNode {
             return name
-        }
-        if let host = config.sourceURL.flatMap({ URL(string: $0)?.host }), !host.isEmpty {
-            return "订阅 · \(host)"
         }
         return "订阅"
     }

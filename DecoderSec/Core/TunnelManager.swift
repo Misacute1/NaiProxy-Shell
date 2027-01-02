@@ -108,11 +108,19 @@ final class TunnelManager: ObservableObject {
     }
 
     func setEnabled(_ on: Bool, configuration: Configuration?, coreType: CoreType) async {
-        if let configuration { runtimeCore = configuration.coreType }
-        await setEnabled(on, configuration: configuration)
+        // Xray-format JSON runs on either Xray (native) or sing-box
+        // (normalizer converts); YAML only on mihomo. Honor the
+        // user's kernel choice instead of the stored format tag —
+        // picking Xray used to silently run sing-box.
+        var effective = configuration?.coreType ?? coreType
+        if let configuration, configuration.coreType != .mihomo, coreType != .mihomo {
+            effective = coreType
+        }
+        runtimeCore = effective
+        await setEnabled(on, configuration: configuration, coreOverride: effective)
     }
 
-    func setEnabled(_ on: Bool, configuration: Configuration?) async {
+    func setEnabled(_ on: Bool, configuration: Configuration?, coreOverride: CoreType? = nil) async {
         guard let configuration else {
             lastError = "No configuration is active."
             return
@@ -122,18 +130,23 @@ final class TunnelManager: ObservableObject {
                 didConnect = false
                 coreRunning = false
                 lastError = nil
-                let m = try await ensureManager(configuration: configuration)
-                if configuration.coreType == .xray || configuration.coreType == .singbox {
-                    let configJSON = effectiveContent(for: configuration)
+                // Building the effective config parses/serializes
+                // the full 51-node profile; never on the main actor
+                // (switch tap froze the UI).
+                let content = await Task.detached(priority: .userInitiated) { [self] in
+                    effectiveContent(for: configuration)
+                }.value
+                let m = try await ensureManager(configuration: configuration, content: content, coreOverride: coreOverride)
+                if (coreOverride ?? configuration.coreType) == .xray || (coreOverride ?? configuration.coreType) == .singbox {
                     let geoDir = EVCore.resourcesURL(for: .xray)
                     Task.detached(priority: .utility) {
-                        GeoResourceBootstrap.tryEnsurePresent(forConfig: configJSON, in: geoDir)
+                        GeoResourceBootstrap.tryEnsurePresent(forConfig: content, in: geoDir)
                     }
                 }
                 let payload = TunnelConfigPayload(
-                    configContent: effectiveContent(for: configuration),
+                    configContent: content,
                     configID: configuration.id.uuidString,
-                    coreType: configuration.coreType,
+                    coreType: coreOverride ?? configuration.coreType,
                     dnsServers: AppState.shared.dnsServers,
                     useZashboard: true
                 )
@@ -263,15 +276,15 @@ final class TunnelManager: ObservableObject {
         }
     }
 
-    private func ensureManager(configuration: Configuration) async throws -> NETunnelProviderManager {
+    private func ensureManager(configuration: Configuration, content: String? = nil, coreOverride: CoreType? = nil) async throws -> NETunnelProviderManager {
         let m = manager ?? NETunnelProviderManager()
         let proto = (m.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
         proto.providerBundleIdentifier = EVCore.Identifier.networkExtension
         proto.serverAddress = BrandIdentity.displayName
         proto.providerConfiguration = TunnelConfigPayload(
-            configContent: effectiveContent(for: configuration),
+            configContent: content ?? effectiveContent(for: configuration),
             configID: configuration.id.uuidString,
-            coreType: configuration.coreType,
+            coreType: coreOverride ?? configuration.coreType,
             dnsServers: AppState.shared.dnsServers,
             useZashboard: true
         ).asProviderConfiguration
@@ -305,11 +318,11 @@ final class TunnelManager: ObservableObject {
 
     private func disableTunnel() async throws {
         guard let m = manager else { return }
+        m.connection.stopVPNTunnel()
         if m.isOnDemandEnabled {
             m.isOnDemandEnabled = false
-            try await m.saveToPreferences()
+            try? await m.saveToPreferences()
         }
-        m.connection.stopVPNTunnel()
     }
 
     private func setupStatusObserver() {
@@ -319,24 +332,25 @@ final class TunnelManager: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] connection in
                 guard let self else { return }
-                guard connection === self.manager?.connection else { return }
+                // loadFromPreferences swaps the connection object;
+                // identity filtering silently dropped .connected.
                 let previous = self.status
-                self.status = connection.status
-                self.scheduleTransitionTimeout(for: connection.status)
-                self.trackConnectFailures(previous: previous, current: connection.status)
-                if connection.status == .connected {
+                self.status = self.manager?.connection.status ?? connection.status
+                self.scheduleTransitionTimeout(for: self.status)
+                self.trackConnectFailures(previous: previous, current: self.status)
+                if self.status == .connected {
                     self.didConnect = true
                     if self.connectedAt == nil { self.connectedAt = Date() }
                     self.refreshCoreStatus(retries: 5)
                     self.refreshTraffic()
                 } else {
                     self.coreRunning = false
-                    if connection.status == .disconnected || connection.status == .invalid {
+                    if self.status == .disconnected || self.status == .invalid {
                         self.connectedAt = nil
                         self.tunnelTraffic = .unavailable
                     }
                     // Do not wipe tunnelDiagnostics / lastError on disconnect — user needs them.
-                    if (connection.status == .disconnected || connection.status == .invalid)
+                    if (self.status == .disconnected || self.status == .invalid)
                         && self.pendingReconnect {
                         self.pendingReconnect = false
                         if let active = ConfigurationStore.shared.active {

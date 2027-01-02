@@ -64,6 +64,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
 
+        // Default interface must be known before the core dials
+        // out (sing-box-for-apple waits for the first path update
+        // in startDefaultInterfaceMonitor); starting the monitor
+        // after core start left outbound dials without an egress.
+        startPathMonitor()
         let settings = Self.makeTunnelSettings(mtu: Self.tunnelMTU, dnsServers: payload.dnsServers)
         setTunnelNetworkSettings(settings) { [weak self] error in
             guard let self else {
@@ -116,15 +121,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 self.coreStarted = false
                 self.coreError = message
                 TunnelLogBuffer.shared.append("EvcoreStartCore failed: \(message)")
-                // Keep NE alive so the app can read coreError via IPC (Everywhere pattern).
-                completionHandler(nil)
+                // Fail the tunnel: a live NE with a dead core
+                // black-holes all traffic ("connected, no net").
+                // The app surfaces lastError from status change.
+                completionHandler(NSError(domain: "DecoderSec", code: -3, userInfo: [
+                    NSLocalizedDescriptionKey: message
+                ]))
                 return
             }
 
             self.coreStarted = true
             self.coreError = nil
             TunnelLogBuffer.shared.append("EvcoreStartCore OK")
-            self.startPathMonitor()
             completionHandler(nil)
         }
     }
@@ -256,23 +264,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return Self.interfaceTrafficPayload()
         }
 
-        guard let url = URL(string: "http://127.0.0.1:9090/connections"),
-              let data = try? Data(contentsOf: url),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return Self.interfaceTrafficPayload()
-        }
-
-        let upload = (json["uploadTotal"] as? NSNumber)?.int64Value
-            ?? (json["uploadTotal"] as? Int).map(Int64.init)
-            ?? 0
-        let download = (json["downloadTotal"] as? NSNumber)?.int64Value
-            ?? (json["downloadTotal"] as? Int).map(Int64.init)
-            ?? 0
-        return [
-            "available": true,
-            "up": upload,
-            "down": download,
-        ]
+        // Synchronous Data(contentsOf:) here blocked the provider
+        // message queue with no timeout; interface counters are
+        // local and instant for every core.
+        return Self.interfaceTrafficPayload()
     }
 
     private static func encodeJSON(_ object: [String: Any]) -> Data? {
@@ -334,7 +329,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func handlePathUpdate(_ path: Network.NWPath) {
         var err: NSError?
-        guard path.status == .satisfied, let iface = path.availableInterfaces.first else {
+        // Physical egress only: never feed the core its own utun.
+        let physical = path.availableInterfaces.first {
+            !$0.name.hasPrefix("utun") && ($0.type == .wifi || $0.type == .cellular || $0.type == .wiredEthernet)
+        } ?? path.availableInterfaces.first { !$0.name.hasPrefix("utun") }
+        guard path.status == .satisfied, let iface = physical else {
             _ = EvcoreUpdateDefaultInterface("", -1, false, false, &err)
             return
         }

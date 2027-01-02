@@ -22,6 +22,8 @@ enum SingBoxNormalizer: JSONCoreNormalizer {
             patched["address"] = [tunnelPrefix, tunnelPrefix6]
             patched["mtu"] = tunnelMTU
             patched["stack"] = tunStack
+            patched["auto_route"] = false
+            patched["strict_route"] = false
             patched.removeValue(forKey: "interface_name")
             patched.removeValue(forKey: "platform")
             inbounds[first] = patched
@@ -33,15 +35,19 @@ enum SingBoxNormalizer: JSONCoreNormalizer {
                 "address": [tunnelPrefix, tunnelPrefix6],
                 "mtu": tunnelMTU,
                 "stack": tunStack,
+                "auto_route": false,
+                "strict_route": false,
             ])
         }
         root["inbounds"] = inbounds
         
         if var route = root["route"] as? [String: Any] {
-            route.removeValue(forKey: "auto_detect_interface")
+            route["auto_detect_interface"] = true
             route.removeValue(forKey: "default_interface")
             root["route"] = route
         }
+        stripLegacyDNSOutbound(&root)
+        fixDNSBootstrap(&root)
         
         if useZashboard {
             var experimental = (root["experimental"] as? [String: Any]) ?? [:]
@@ -144,9 +150,6 @@ extension SingBoxNormalizer {
         if !converted.contains(where: { ($0["type"] as? String) == "block" }) {
             converted.append(["type": "block", "tag": "block"])
         }
-        if !converted.contains(where: { ($0["type"] as? String) == "dns" }) {
-            converted.append(["type": "dns", "tag": "dns-out"])
-        }
         // Selector so dashboard can switch nodes; route final points at it.
         var preferred = proxyTags[0]
         if let rules = (root["routing"] as? [String: Any])?["rules"] as? [[String: Any]] {
@@ -165,7 +168,7 @@ extension SingBoxNormalizer {
         var route = (root["route"] as? [String: Any]) ?? [:]
         route["final"] = decoderMode == "direct" ? "direct" : "proxy-select"
         route["auto_detect_interface"] = true
-        var singRules: [[String: Any]] = [["protocol": "dns", "outbound": "dns-out"]]
+        var singRules: [[String: Any]] = [["protocol": "dns", "action": "hijack-dns"]]
         if decoderMode == "rule" {
             singRules.append(["ip_is_private": true, "outbound": "direct"])
             singRules.append(["domain_suffix": [".cn"], "outbound": "direct"])
@@ -178,7 +181,8 @@ extension SingBoxNormalizer {
                     ["tag": "remote", "address": "https://8.8.8.8/dns-query", "detour": "proxy-select"],
                     ["tag": "local", "address": "223.5.5.5", "detour": "direct"],
                 ],
-                "final": "remote",
+                "final": "local",
+                "rules": [["outbound": "proxy-select", "server": "remote"]],
                 "strategy": "prefer_ipv4",
             ]
         }
@@ -242,5 +246,59 @@ extension SingBoxNormalizer {
         default:
             break // tcp / xhttp unsupported by sing-box transport: plain tcp
         }
+    }
+}
+
+extension SingBoxNormalizer {
+    /// sing-box >= 1.12 refuses to start with legacy special
+    /// outbounds (type dns/block-as-dns-out) unless an env var is
+    /// set; the extension cannot set it, so the core died and the
+    /// tunnel black-holed. Rewrite to the hijack-dns rule action,
+    /// which 1.11 and 1.12 both accept (verified offline).
+    static func stripLegacyDNSOutbound(_ root: inout [String: Any]) {
+        guard var outbounds = root["outbounds"] as? [[String: Any]] else { return }
+        let dnsTags = Set(outbounds.filter { ($0["type"] as? String) == "dns" }
+            .compactMap { $0["tag"] as? String })
+        guard !dnsTags.isEmpty else { return }
+        outbounds.removeAll { ($0["type"] as? String) == "dns" }
+        root["outbounds"] = outbounds
+        if var route = root["route"] as? [String: Any],
+           var rules = route["rules"] as? [[String: Any]] {
+            for idx in rules.indices {
+                if let out = rules[idx]["outbound"] as? String, dnsTags.contains(out) {
+                    rules[idx].removeValue(forKey: "outbound")
+                    rules[idx]["action"] = "hijack-dns"
+                }
+            }
+            route["rules"] = rules
+            root["route"] = route
+        }
+    }
+}
+
+extension SingBoxNormalizer {
+    /// Outbound server domains must resolve without the proxy:
+    /// if dns.final detours through a proxy outbound, resolving the
+    /// entry domain waits on the proxy that needs that resolution.
+    /// Point final at a direct-detour server and keep proxied DNS
+    /// for queries in proxy context (1.11/1.12 both accept).
+    static func fixDNSBootstrap(_ root: inout [String: Any]) {
+        guard var dns = root["dns"] as? [String: Any],
+              let servers = dns["servers"] as? [[String: Any]],
+              let finalTag = dns["final"] as? String,
+              let finalServer = servers.first(where: { ($0["tag"] as? String) == finalTag }),
+              let detour = finalServer["detour"] as? String, detour != "direct",
+              let directServer = servers.first(where: {
+                  (($0["detour"] as? String) ?? "direct") == "direct"
+                      && ($0["tag"] as? String) != finalTag
+              }),
+              let directTag = directServer["tag"] as? String else { return }
+        dns["final"] = directTag
+        var rules = (dns["rules"] as? [[String: Any]]) ?? []
+        if !rules.contains(where: { ($0["server"] as? String) == finalTag }) {
+            rules.append(["outbound": detour, "server": finalTag])
+            dns["rules"] = rules
+        }
+        root["dns"] = dns
     }
 }
