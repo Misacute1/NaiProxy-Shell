@@ -125,7 +125,9 @@ enum ShareLinkToXray {
 
     private static func parseVLESS(_ url: URL, raw: String) throws -> ParsedNode {
         let uuid = decodedCredential(url.user) ?? ""
-        guard !uuid.isEmpty, let host = url.host, let port = validPort(url.port) else {
+        // Port-less VLESS links (panel default 443) were dropped
+        // while every other protocol defaulted its port.
+        guard !uuid.isEmpty, let host = url.host, let port = validPort(url.port ?? 443) else {
             throw ShareLinkError.invalidURI
         }
         let q = queryDict(url)
@@ -189,11 +191,7 @@ enum ShareLinkToXray {
                 "host": (q["host"] ?? host).split(separator: ",").map(String.init),
             ]
         case "xhttp", "splithttp":
-            stream["xhttpSettings"] = [
-                "path": q["path"] ?? "/",
-                "host": q["host"] ?? host,
-                "mode": q["mode"] ?? "auto",
-            ]
+            stream["xhttpSettings"] = xhttpSettings(q, hostFallback: host)
         case "kcp", "mkcp":
             // KCP header camouflage + seed must match the server;
             // bare network=kcp dials with no header and is dropped.
@@ -291,11 +289,7 @@ enum ShareLinkToXray {
                 "host": (q["host"] ?? host).split(separator: ",").map(String.init),
             ]
         case "xhttp", "splithttp":
-            stream["xhttpSettings"] = [
-                "path": q["path"] ?? "/",
-                "host": q["host"] ?? host,
-                "mode": q["mode"] ?? "auto",
-            ]
+            stream["xhttpSettings"] = xhttpSettings(q, hostFallback: host)
         case "kcp", "mkcp":
             stream["kcpSettings"] = [
                 "header": ["type": q["headertype"] ?? "none"],
@@ -518,11 +512,7 @@ enum ShareLinkToXray {
                 "host": (q["host"] ?? q["sni"] ?? host).split(separator: ",").map(String.init),
             ]
         case "xhttp", "splithttp":
-            stream["xhttpSettings"] = [
-                "path": q["path"] ?? "/",
-                "host": q["host"] ?? q["sni"] ?? host,
-                "mode": q["mode"] ?? "auto",
-            ]
+            stream["xhttpSettings"] = xhttpSettings(q, hostFallback: q["sni"] ?? host)
         case "kcp", "mkcp":
             stream["kcpSettings"] = [
                 "header": ["type": q["headertype"] ?? "none"],
@@ -1138,6 +1128,23 @@ enum ShareLinkToXray {
             return v
         }
         return nil
+    }
+
+    /// xhttp share links carry extra={…} (xmux, padding, …) as a
+    /// percent-encoded JSON object; dropping it dialed default
+    /// mux settings the server may not accept.
+    private static func xhttpSettings(_ q: [String: String], hostFallback: String) -> [String: Any] {
+        var settings: [String: Any] = [
+            "path": q["path"] ?? "/",
+            "host": q["host"] ?? hostFallback,
+            "mode": q["mode"] ?? "auto",
+        ]
+        if let extra = q["extra"], !extra.isEmpty,
+           let data = extra.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            settings["extra"] = obj
+        }
+        return settings
     }
 
     private static func grpcSettings(_ q: [String: String]) -> [String: Any] {

@@ -126,8 +126,13 @@ struct NodePickerView: View {
                             : Brand.Color.surface.opacity(0.55))
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(selectedTag == node.tag ? Brand.Color.neon.opacity(0.45) : SwiftUI.Color.white.opacity(0.35),
-                                        lineWidth: 0.8)
+                                .stroke(
+                                    LinearGradient(
+                                        colors: selectedTag == node.tag
+                                            ? [Brand.Color.neon.opacity(0.65), Brand.Color.neon.opacity(0.25)]
+                                            : [SwiftUI.Color.white.opacity(0.45), SwiftUI.Color.white.opacity(0.2)],
+                                        startPoint: .topLeading, endPoint: .bottomTrailing),
+                                    lineWidth: 0.8)
                         )
                         .padding(.vertical, 2)
                         .padding(.horizontal, 4)
