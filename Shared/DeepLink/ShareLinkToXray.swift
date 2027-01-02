@@ -112,6 +112,8 @@ enum ShareLinkToXray {
             return try parseAnyTLS(url)
         case "http", "https":
             return try parseHTTPProxy(url, tls: scheme == "https")
+        case "snell":
+            return try parseSnell(url)
         case "naive", "naive+https", "naive+quic":
             return try parseNaive(url, quic: scheme == "naive+quic")
         default:
@@ -760,7 +762,7 @@ enum ShareLinkToXray {
         ]
         var hy2: [String: Any] = [:]
         if let obfs = q["obfs"], !obfs.isEmpty {
-            hy2["obfs"] = ["type": obfs, "password": q["obfs-password"] ?? ""]
+            hy2["obfs"] = ["type": obfs, "password": q["obfs-password"] ?? q["obfs_password"] ?? q["obfspassword"] ?? ""]
         }
         // Port hopping (mport=20000-30000): server only answers on
         // the hopping range, the single port in the link is dead.
@@ -1079,6 +1081,40 @@ enum ShareLinkToXray {
         let outbound: [String: Any] = [
             "protocol": "naive",
             "settings": ["servers": [server]],
+            "streamSettings": stream,
+        ]
+        return ParsedNode(name: fragmentName(url) ?? host, outbound: outbound)
+    }
+
+    private static func parseSnell(_ url: URL) throws -> ParsedNode {
+        // snell://psk@host:port?version=4&obfs=http&obfs-host=…#name
+        // Snell nodes were dropped as unsupportedScheme. Xray has
+        // no Snell; carried in Xray shape and mapped by
+        // SingBoxNormalizer (use the sing-box core).
+        let pskUser = decodedCredential(url.user) ?? ""
+        let psk = decodedCredential(url.password).map { "\(pskUser):\($0)" } ?? pskUser
+        guard !psk.isEmpty, let host = url.host,
+              let port = validPort(url.port) else { throw ShareLinkError.invalidURI }
+        let q = queryDict(url)
+        var snell: [String: Any] = [:]
+        if let v = q["version"].flatMap(Int.init), (1...6).contains(v) {
+            snell["version"] = v
+        }
+        if let obfs = q["obfs"] ?? q["obfs-mode"] ?? q["obfs_mode"],
+           !obfs.isEmpty, obfs.lowercased() != "none" {
+            snell["obfsMode"] = obfs.lowercased()
+            if let h = q["obfs-host"] ?? q["obfs_host"] ?? q["obfshost"], !h.isEmpty {
+                snell["obfsHost"] = h
+            }
+        }
+        if truthy(q["reuse"]) { snell["reuse"] = true }
+        var stream: [String: Any] = ["network": "tcp", "security": "none"]
+        if !snell.isEmpty { stream["snellSettings"] = snell }
+        let outbound: [String: Any] = [
+            "protocol": "snell",
+            "settings": ["servers": [[
+                "address": host, "port": port, "password": psk,
+            ]]],
             "streamSettings": stream,
         ]
         return ParsedNode(name: fragmentName(url) ?? host, outbound: outbound)

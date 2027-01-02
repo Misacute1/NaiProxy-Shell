@@ -141,7 +141,7 @@ extension SingBoxNormalizer {
                 }
                 applyStream(&o, stream)
                 converted.append(o); proxyTags.append(tag)
-            case "trojan", "shadowsocks", "shadowsocksr", "socks", "hysteria", "hysteria2", "tuic", "anytls", "wireguard", "ssh", "http", "naive":
+            case "trojan", "shadowsocks", "shadowsocksr", "socks", "hysteria", "hysteria2", "tuic", "anytls", "wireguard", "ssh", "http", "naive", "snell":
                 guard let server = (settings["servers"] as? [[String: Any]])?.first else { continue }
                 var o: [String: Any] = [
                     "type": proto == "socks" ? "socks" : proto, "tag": tag,
@@ -329,6 +329,21 @@ extension SingBoxNormalizer {
                         if let cc = naive["quicCongestionControl"] as? String, !cc.isEmpty {
                             o["quic_congestion_control"] = cc
                         }
+                    }
+                } else if proto == "snell" {
+                    // sing-box snell: psk + version/obfs; the
+                    // generic password key must not leak.
+                    o.removeValue(forKey: "password")
+                    o["psk"] = server["password"] as? String ?? ""
+                    if let snell = stream["snellSettings"] as? [String: Any] {
+                        if let v = intVal(snell["version"]) { o["version"] = v }
+                        if let m = snell["obfsMode"] as? String, !m.isEmpty {
+                            o["obfs_mode"] = m
+                        }
+                        if let h = snell["obfsHost"] as? String, !h.isEmpty {
+                            o["obfs_host"] = h
+                        }
+                        if (snell["reuse"] as? Bool) == true { o["reuse"] = true }
                     }
                 } else if proto == "http" {
                     o.removeValue(forKey: "password")

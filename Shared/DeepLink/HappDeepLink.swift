@@ -46,7 +46,7 @@ enum HappDeepLink {
         "vless", "vmess", "trojan", "ss", "ssr",
         "socks", "socks5", "socks5h", "hysteria2", "hy2",
         "hysteria", "tuic", "anytls", "ssh",
-        "wireguard", "wg", "naive", "naive+https", "naive+quic"
+        "wireguard", "wg", "naive", "naive+https", "naive+quic", "snell"
     ]
 
     static func parse(_ url: URL) -> HappDeepLinkAction? {

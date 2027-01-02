@@ -116,6 +116,7 @@ struct NodePickerView: View {
                 }
                 .id(node.tag)
                 .accessibilityAddTraits(selectedTag == node.tag ? .isSelected : [])
+                .accessibilityLabel(selectedTag == node.tag ? "\(node.displayName)，当前节点" : node.displayName)
                 .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selectedTag)
                 .listRowSeparatorTint(Brand.Color.hairline)
                 .listRowBackground(
