@@ -142,7 +142,7 @@ struct ConfigurationsView: View {
             }
     }
 
-    var body: some View {
+    private var mainList: some View {
         List {
             ForEach(store.configurationsForSelectedCore) { config in
                 configRow(config)
@@ -158,6 +158,10 @@ struct ConfigurationsView: View {
         .navigationTitle("\(store.selectedCore.displayName) 配置")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { addToolbar }
+    }
+
+    var body: some View {
+        mainList
         .sheet(isPresented: $showSubscribe) {
             SubscribeSheet()
         }
