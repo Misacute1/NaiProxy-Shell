@@ -91,7 +91,7 @@ struct SettingsView: View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text("全局透明度")
+                            Text("玻璃浓度")
                             Spacer()
                             Text("\(Int(themeStore.glassOpacity * 100))%")
                                 .font(.body.monospacedDigit())

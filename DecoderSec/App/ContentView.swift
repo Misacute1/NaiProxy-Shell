@@ -158,7 +158,7 @@ private struct DashboardTabView: View {
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(Brand.Color.neon)
                     }
-                    .padding(.top, 56)
+                    .padding(.top, 16)
 
                     statusCard
                     speedCard

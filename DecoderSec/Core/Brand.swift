@@ -56,11 +56,11 @@ enum Brand {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(paletteStore.palette.primary.color.opacity(0.22 * themeStore.glassOpacity))
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(LinearGradient(colors: [SwiftUI.Color.white.opacity(0.62), SwiftUI.Color.white.opacity(0.04)],
+                    .fill(LinearGradient(colors: [SwiftUI.Color.white.opacity(0.62 * themeStore.glassOpacity), SwiftUI.Color.white.opacity(0.04 * themeStore.glassOpacity)],
                                          startPoint: .top, endPoint: .bottom))
                 // Specular top edge — the liquid-glass highlight line.
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(LinearGradient(colors: [SwiftUI.Color.white.opacity(0.95), SwiftUI.Color.white.opacity(0.10)],
+                    .stroke(LinearGradient(colors: [SwiftUI.Color.white.opacity(0.95 * (0.35 + 0.65 * themeStore.glassOpacity)), SwiftUI.Color.white.opacity(0.10)],
                                            startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 if #available(iOS 26.0, *) {
                     SwiftUI.Color.clear.glassEffect(.clear, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))

@@ -9,6 +9,7 @@ import UIKit
 
 struct NodePickerView: View {
     let configuration: Configuration
+    var isSheet: Bool = false
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var tunnel: TunnelManager
     @EnvironmentObject private var store: ConfigurationStore
@@ -97,7 +98,7 @@ struct NodePickerView: View {
                 }
                 .accessibilityAddTraits(selectedTag == node.tag ? .isSelected : [])
                 .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selectedTag)
-                .listRowSeparatorTint(Brand.Color.hairline)
+                .listRowSeparator(.hidden)
                 .listRowBackground(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(selectedTag == node.tag
@@ -152,8 +153,10 @@ struct NodePickerView: View {
                     Image(systemName: "ellipsis.circle")
                 }
             }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("完成") { dismiss() }
+            if isSheet {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
             }
         }
         .safeAreaInset(edge: .bottom) {

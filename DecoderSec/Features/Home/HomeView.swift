@@ -42,7 +42,7 @@ struct HomeView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         brandHero
-                            .padding(.top, 56)
+                            .padding(.top, 16)
                             .padding(.bottom, 18)
                             .opacity(heroAppeared ? 1 : 0)
                             .offset(y: heroAppeared ? 0 : 12)
@@ -135,7 +135,7 @@ struct HomeView: View {
                     .font(Brand.Font.callout(14))
                     .foregroundStyle(Brand.Color.primaryText)
                 Spacer()
-                Text(tunnel.status == .connected ? "已连接" : "未连接")
+                Text(statusText)
                     .font(Brand.Font.mono(11, weight: .semibold))
                     .foregroundStyle(Brand.Color.secondaryText)
             }
@@ -148,17 +148,20 @@ struct HomeView: View {
             metricCell(
                 icon: "clock.fill",
                 title: "本次连接",
-                value: sessionDurationText
+                value: sessionDurationText,
+                sub: tunnel.status == .connected ? "已连接" : "未连接"
             )
             metricCell(
                 icon: "arrow.down.circle.fill",
                 title: "下载",
-                value: speedText(tunnel.tunnelTraffic.downSpeed, total: tunnel.tunnelTraffic.down, available: tunnel.tunnelTraffic.available)
+                value: speedOnlyText(tunnel.tunnelTraffic.downSpeed, available: tunnel.tunnelTraffic.available),
+                sub: totalText(tunnel.tunnelTraffic.down, available: tunnel.tunnelTraffic.available)
             )
             metricCell(
                 icon: "arrow.up.circle.fill",
                 title: "上传",
-                value: speedText(tunnel.tunnelTraffic.upSpeed, total: tunnel.tunnelTraffic.up, available: tunnel.tunnelTraffic.available)
+                value: speedOnlyText(tunnel.tunnelTraffic.upSpeed, available: tunnel.tunnelTraffic.available),
+                sub: totalText(tunnel.tunnelTraffic.up, available: tunnel.tunnelTraffic.available)
             )
         }
         .padding(.horizontal, 16)
@@ -167,7 +170,7 @@ struct HomeView: View {
         .onAppear { tunnel.refreshTraffic() }
     }
 
-    private func metricCell(icon: String, title: String, value: String) -> some View {
+    private func metricCell(icon: String, title: String, value: String, sub: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 Image(systemName: icon)
@@ -183,6 +186,11 @@ struct HomeView: View {
                 .foregroundStyle(Brand.Color.primaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+            Text(sub)
+                .font(Brand.Font.mono(10))
+                .foregroundStyle(Brand.Color.secondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -192,7 +200,7 @@ struct HomeView: View {
             .stroke(SwiftUI.Color.white.opacity(0.55), lineWidth: 0.8))
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title) \(value)")
+        .accessibilityLabel("\(title) \(value) \(sub)")
     }
 
     private var sessionDurationText: String {
@@ -220,11 +228,14 @@ struct HomeView: View {
         return f
     }()
 
-    private func speedText(_ speed: Int64, total: Int64, available: Bool) -> String {
+    private func speedOnlyText(_ speed: Int64, available: Bool) -> String {
         guard available else { return "—" }
-        let s = Self.byteFormatter.string(fromByteCount: speed)
-        let t = Self.byteFormatter.string(fromByteCount: total)
-        return "\(s)/s · \(t)"
+        return Self.byteFormatter.string(fromByteCount: speed) + "/s"
+    }
+
+    private func totalText(_ total: Int64, available: Bool) -> String {
+        guard available else { return "总量暂无" }
+        return "总量 " + Self.byteFormatter.string(fromByteCount: total)
     }
 
     private var ambientBackground: some View {
@@ -326,7 +337,7 @@ struct HomeView: View {
             } label: {
                 Text("添加订阅")
                     .font(Brand.Font.display(16))
-                    .foregroundStyle(Brand.Color.void)
+                    .foregroundStyle(SwiftUI.Color.white)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
                     .background(
@@ -459,6 +470,7 @@ struct HomeView: View {
     private func coreChip(_ core: CoreType) -> some View {
         let selected = store.selectedCore == core
         return Button {
+            guard !selected else { return }
             UISelectionFeedbackGenerator().selectionChanged()
             if tunnel.status.isActive {
                 coreSwitchBlocked = true

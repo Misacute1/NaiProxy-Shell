@@ -71,11 +71,11 @@ struct SubscribeSheet: View {
             }
             .padding(20)
             .background(Brand.Color.void.ignoresSafeArea())
-            .navigationTitle(String(localized: "Subscribe"))
+            .navigationTitle("添加订阅")
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarItems(
-                leading: Button(String(localized: "Cancel")) { dismiss() },
-                trailing: Button(String(localized: "Import")) {
+                leading: Button("取消") { dismiss() }.disabled(deepLinks.isBusy),
+                trailing: Button("导入") {
                     Task { await submit() }
                 }
                 .disabled(raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || deepLinks.isBusy)
@@ -109,7 +109,10 @@ struct SubscribeSheet: View {
             await deepLinks.handleAsync(url)
         }
         if let err = deepLinks.lastError {
+            // Single error outlet: the root view also alerts on
+            // lastError, so showing it here too popped it twice.
             localError = err
+            deepLinks.lastError = nil
             return
         }
         dismiss()
