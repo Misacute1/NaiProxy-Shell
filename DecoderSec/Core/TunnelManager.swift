@@ -165,6 +165,7 @@ final class TunnelManager: ObservableObject {
     /// Runs an async operation with a hard timeout. The underlying
     /// NE call may still finish later; callers guard with
     /// operationGeneration so a late completion cannot take effect.
+    @_optimize(none)
     private static func withTimeout<T>(seconds: Double, operation: @escaping () async -> T?) async -> T? {
         // NOT a task group: a task group waits for every child even
         // after cancelAll(), and NE preference calls ignore

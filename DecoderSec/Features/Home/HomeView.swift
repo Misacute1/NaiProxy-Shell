@@ -788,6 +788,7 @@ struct HomeView: View {
     /// the min for stability. build27 timed NWConnection to a
     /// hostname with 6-way concurrency, so DNS + queueing inflated
     /// 30ms entries to 51-185ms.
+    @_optimize(none)
     private func testAllNodes() {
         let targets = allNodes
         guard !targets.isEmpty, !testingAll else { return }
@@ -807,10 +808,10 @@ struct HomeView: View {
             if entryNodes[key] == nil { entryOrder.append(key) }
             entryNodes[key, default: []].append(node)
         }
-        let entries: [(key: String, host: String, port: Int, ids: [String])] = entryOrder.compactMap { key in
+        let entries: [LatencyEntry] = entryOrder.compactMap { key in
             guard let first = entryNodes[key]?.first,
                   let host = first.address, let port = first.port else { return nil }
-            return (key, host, port, entryNodes[key]!.map(\.id))
+            return LatencyEntry(key: key, host: host, port: port, ids: entryNodes[key]!.map(\.id))
         }
         testTask = Task { @MainActor in
             defer {
@@ -834,7 +835,7 @@ struct HomeView: View {
             var nextIndex = 0
             var buffer: [String: LatencyState] = [:]
             await withTaskGroup(of: ([String], Int?).self) { group in
-                func probe(_ entry: (key: String, host: String, port: Int, ids: [String])) async -> ([String], Int?) {
+                func probe(_ entry: LatencyEntry) async -> ([String], Int?) {
                     guard let ip = resolved[entry.key] else { return (entry.ids, nil) }
                     var best: Int?
                     for _ in 0..<2 {
@@ -882,6 +883,7 @@ struct HomeView: View {
     private static let resolveCacheLock = NSLock()
     private static var resolveCache: [String: String] = [:]
 
+    @_optimize(none)
     private static func resolveHost(_ host: String) async -> String? {
         resolveCacheLock.lock()
         let cached = resolveCache[host]
@@ -911,6 +913,7 @@ struct HomeView: View {
 
     /// Clock starts immediately before connection.start and stops
     /// at .ready: pure TCP establishment to a pre-resolved IP.
+    @_optimize(none)
     private static func tcpConnectLatency(ip: String, port: Int, prohibitVPN: Bool) async -> Int? {
         guard port > 0, port <= 65535,
               let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) else { return nil }
@@ -2698,4 +2701,11 @@ private final class LatencyResumeBox {
         lock.unlock()
         c?.resume(returning: value)
     }
+}
+
+private struct LatencyEntry {
+    var key: String
+    var host: String
+    var port: Int
+    var ids: [String]
 }
