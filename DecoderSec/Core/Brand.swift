@@ -14,13 +14,14 @@ enum Brand {
     static let tagline = BrandIdentity.tagline
 
     enum Color {
-        /// 莫奈配色强调色（按钮/选中态/图标色）。
-        static var neon: SwiftUI.Color { PaletteStore.shared.palette.accent.color }
-        static var neonDim: SwiftUI.Color { PaletteStore.shared.palette.accent.darkened().color }
+        /// 强调色固定粉色（白底黑字不变）。此前跟随壁纸取色，
+        /// 壁纸偏蓝时整页强调色变蓝，不是夜夜要的粉。
+        static var neon: SwiftUI.Color { SwiftUI.Color(red: 1.0, green: 0.37, blue: 0.63) }
+        static var neonDim: SwiftUI.Color { SwiftUI.Color(red: 0.85, green: 0.28, blue: 0.52) }
         static var void: SwiftUI.Color { .white }
         static var surface: SwiftUI.Color { SwiftUI.Color.white.opacity(0.55) }
         static var surfaceElevated: SwiftUI.Color { SwiftUI.Color.white.opacity(0.72) }
-        static var hairline: SwiftUI.Color { PaletteStore.shared.palette.accent.color.opacity(0.35) }
+        static var hairline: SwiftUI.Color { neon.opacity(0.35) }
         static var secondaryText: SwiftUI.Color { SwiftUI.Color(red: 0.42, green: 0.42, blue: 0.45) }
         static var primaryText: SwiftUI.Color { .black }
         static let danger = SwiftUI.Color(red: 1.0, green: 0.35, blue: 0.35)

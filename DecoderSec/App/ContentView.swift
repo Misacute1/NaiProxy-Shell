@@ -229,8 +229,11 @@ private struct DashboardTabView: View {
         }
         .onAppear { if tunnel.status == .connected { tunnel.refreshTraffic() } }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            // Hidden tab must not re-render / re-parse the node list
+            // every second while the user is on the proxy page.
+            guard tunnel.status == .connected else { return }
             tick &+= 1
-            if tunnel.status == .connected && tick % 2 == 0 {
+            if tick % 2 == 0 {
                 tunnel.refreshTraffic()
             }
         }

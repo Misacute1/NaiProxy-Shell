@@ -28,6 +28,8 @@ private struct SRNode: Identifiable, Hashable {
     var udp: Bool
     var address: String?
     var port: Int?
+    var displayNameText: String = ""
+    var flagText: String? = nil
 
     var id: String { "\(configID.uuidString)|\(tag)" }
 
@@ -85,15 +87,29 @@ struct HomeView: View {
     @State private var infoGroup: SRGroup?
     @State private var editingNode: SRNode?
     @State private var deletingNode: SRNode?
+    @State private var currentNodeID: String?
+    @State private var displayedNodeIDs: Set<String> = []
+    @State private var testTask: Task<Void, Never>?
+    @State private var testGeneration = 0
+    @State private var switchTask: Task<Void, Never>?
+    @State private var rebuildTask: Task<Void, Never>?
+    @State private var rebuildGeneration = 0
+    @State private var lastRebuildSignature = ""
 
     private var allNodes: [SRNode] { groups.flatMap(\.nodes) }
 
     private var currentNode: SRNode? {
+        if let currentNodeID {
+            for group in groups {
+                if let node = group.nodes.first(where: { $0.id == currentNodeID }) { return node }
+            }
+        }
         guard let active = store.active else { return nil }
-        let nodes = allNodes.filter { $0.configID == active.id }
-        guard !nodes.isEmpty else { return nil }
-        let tag = XrayNodeSelection.selectedTag(for: active.id)
-        return nodes.first(where: { $0.tag == tag || $0.name == tag }) ?? nodes.first
+        for group in groups where group.configID == active.id {
+            let tag = XrayNodeSelection.selectedTag(for: active.id)
+            return group.nodes.first(where: { $0.tag == tag || $0.name == tag }) ?? group.nodes.first
+        }
+        return nil
     }
 
     /// Kernel shown on page 1: the one actually handed to the tunnel
@@ -104,7 +120,7 @@ struct HomeView: View {
 
     private var configSignature: String {
         store.configurations
-            .map { "\($0.id.uuidString)|\($0.name)|\($0.type)|\($0.sourceURL ?? "")|\($0.updatedAt.timeIntervalSince1970)|\($0.content.count)" }
+            .map { "\($0.id.uuidString)|\($0.updatedAt.timeIntervalSince1970)" }
             .joined(separator: ";")
     }
 
@@ -115,7 +131,7 @@ struct HomeView: View {
                 VStack(spacing: 0) {
                     header
                     ScrollView {
-                        VStack(spacing: 14) {
+                        LazyVStack(spacing: 14) {
                             topCard
                             ForEach(groups) { group in
                                 groupCard(group)
@@ -233,7 +249,7 @@ struct HomeView: View {
                 Toggle("", isOn: connectionBinding)
                     .labelsHidden()
                     .tint(Brand.Color.neon)
-                    .disabled(!tunnel.isReady || store.active == nil || switching)
+                    .disabled(store.active == nil)
             }
             .frame(minHeight: 56)
             .padding(.horizontal, 14)
@@ -265,13 +281,13 @@ struct HomeView: View {
 
             rowDivider
 
-            Button { testAllNodes() } label: {
+            Button { testingAll ? cancelLatencyTest() : testAllNodes() } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "speedometer")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Brand.Color.neon)
                         .frame(width: 24)
-                    Text("链接测试")
+                    Text(testingAll ? "取消测试" : "链接测试")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Color.black)
                     Spacer()
@@ -296,7 +312,7 @@ struct HomeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(testingAll || allNodes.isEmpty)
+            .disabled(displayedNodeIDs.isEmpty)
         }
         .glassCard(cornerRadius: 20)
     }
@@ -311,29 +327,46 @@ struct HomeView: View {
     /// Summary counts only nodes currently displayed (deduped), so it
     /// can never disagree with the rows.
     private var latencySummary: String? {
-        let ids = Set(allNodes.map(\.id))
-        let done = latencies.filter { ids.contains($0.key) && $0.value != .testing }
+        let done = latencies.filter { displayedNodeIDs.contains($0.key) && $0.value != .testing }
         guard !done.isEmpty else { return nil }
         let ok = done.values.filter { if case .ms = $0 { return true }; return false }.count
         return "\(latencyMethod?.rawValue ?? "") \(ok)/\(done.count) 通"
     }
 
     private var testingProgress: String {
-        let ids = Set(allNodes.map(\.id))
-        let done = latencies.filter { ids.contains($0.key) && $0.value != .testing }.count
-        return "\(done)/\(ids.count)"
+        let done = latencies.filter { displayedNodeIDs.contains($0.key) && $0.value != .testing }.count
+        return "\(done)/\(displayedNodeIDs.count)"
     }
 
     private var connectionBinding: Binding<Bool> {
         Binding(
-            get: { tunnel.status.isActive },
+            get: { tunnel.status.isActive || switching },
             set: { on in
                 guard let active = store.active else {
                     if on { showAddPage = true }
                     return
                 }
-                Task { @MainActor in
-                    await tunnel.setEnabled(on, configuration: active, coreType: store.selectedCore)
+                // Tapping again while a start is in flight cancels it and
+                // rolls back to disconnected instead of leaving a grey,
+                // unresponsive switch.
+                if switching, !on {
+                    switchTask?.cancel()
+                    switchTask = Task { @MainActor in
+                        switching = true
+                        defer { switching = false }
+                        await tunnel.setEnabled(false, configuration: active, coreType: store.selectedCore)
+                    }
+                    return
+                }
+                guard !switching else { return }
+                let core = store.selectedCore
+                switchTask = Task { @MainActor in
+                    switching = true
+                    defer { switching = false }
+                    await tunnel.setEnabled(on, configuration: active, coreType: core)
+                    if Task.isCancelled, on {
+                        await tunnel.setEnabled(false, configuration: active, coreType: core)
+                    }
                 }
             }
         )
@@ -390,111 +423,27 @@ struct HomeView: View {
             .padding(.horizontal, 12)
 
             if !isCollapsed {
-                ForEach(group.nodes) { node in
-                    Divider().background(Color.black.opacity(0.08))
-                        .padding(.leading, 48).padding(.trailing, 12)
-                    nodeRow(node)
+                LazyVStack(spacing: 0) {
+                    ForEach(group.nodes) { node in
+                        Divider().background(Color.black.opacity(0.08))
+                            .padding(.leading, 48).padding(.trailing, 12)
+                        SRNodeRow(
+                            node: node,
+                            selected: currentNodeID == node.id,
+                            latency: latencies[node.id],
+                            onTap: { select(node) },
+                            onInfo: { infoNode = node },
+                            onEdit: { editingNode = node },
+                            onDelete: { deletingNode = node }
+                        )
+                        .equatable()
+                    }
                 }
             }
         }
-        .glassCard(cornerRadius: 20)
-        .animation(.easeInOut(duration: 0.2), value: isCollapsed)
+        .glassCard(cornerRadius: 20, lightweight: group.nodes.count > 12)
     }
 
-
-    private func nodeRow(_ node: SRNode) -> some View {
-        let selected = currentNode?.id == node.id
-        return HStack(spacing: 8) {
-            Circle()
-                .fill(selected ? Brand.Color.neon : Color.clear)
-                .frame(width: 7, height: 7)
-            flagView(for: node)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(displayName(of: node))
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Color.black)
-                    .lineLimit(1)
-                Text(node.subtitle)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Brand.Color.secondaryText)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            latencyView(node)
-            Button { infoNode = node } label: {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 20))
-                    .foregroundStyle(Brand.Color.secondaryText)
-                    .frame(width: 30, height: 40)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("节点信息")
-        }
-        .frame(minHeight: 64)
-        .padding(.horizontal, 12)
-        .background {
-            if selected {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.clear)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Brand.Color.neon.opacity(0.45), lineWidth: 1)
-                    )
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 3)
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { select(node) }
-        .contextMenu {
-            if node.isLocal {
-                Button { editingNode = node } label: {
-                    Label("编辑本地节点", systemImage: "pencil")
-                }
-                Button(role: .destructive) { deletingNode = node } label: {
-                    Label("删除本地节点", systemImage: "trash")
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func latencyView(_ node: SRNode) -> some View {
-        switch latencies[node.id] {
-        case .testing:
-            ProgressView().tint(Brand.Color.neon).frame(width: 42)
-        case .ms(let value):
-            Text("\(value)ms")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(value < 150 ? Color.green : (value < 400 ? Color.orange : Brand.Color.danger))
-                .frame(minWidth: 42, alignment: .trailing)
-        case .timeout:
-            Text("超时")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Brand.Color.danger)
-                .frame(minWidth: 42, alignment: .trailing)
-        case nil:
-            Text("—")
-                .font(.system(size: 13))
-                .foregroundStyle(Brand.Color.secondaryText)
-                .frame(minWidth: 42, alignment: .trailing)
-        }
-    }
-
-    private func flagView(for node: SRNode) -> some View {
-        ZStack {
-            Circle().fill(Color.clear)
-                .overlay(Circle().strokeBorder(Color.black.opacity(0.10), lineWidth: 0.8))
-            if let flag = flagEmoji(for: node.name) {
-                Text(flag).font(.system(size: 17))
-            } else {
-                Image(systemName: "globe")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Brand.Color.secondaryText)
-            }
-        }
-        .frame(width: 32, height: 32)
-    }
 
     // MARK: Routing / kernel sheet (grouped list, compact)
 
@@ -719,7 +668,7 @@ struct HomeView: View {
             }
             store.setActive(config)
             XrayNodeSelection.setSelectedTag(node.tag, for: node.configID)
-            rebuildGroups()
+            currentNodeID = node.id
             if wasActive {
                 await tunnel.setEnabled(true, configuration: config, coreType: core)
             }
@@ -795,96 +744,162 @@ struct HomeView: View {
     // only, labelled as such, with VPN interfaces prohibited so the
     // test cannot loop into the current tunnel.
 
+    private func cancelLatencyTest() {
+        testGeneration += 1
+        testTask?.cancel()
+        testTask = nil
+        testingAll = false
+        // Drop in-flight markers in one state assignment; finished
+        // results stay on their rows.
+        latencies = latencies.filter { $0.value != .testing }
+    }
+
     private func testAllNodes() {
         let targets = allNodes
         guard !targets.isEmpty, !testingAll else { return }
+        testGeneration += 1
+        let generation = testGeneration
         testingAll = true
-        latencies = [:]
         let useCoreAPI = tunnel.status == .connected
             && (tunnel.runtimeCore == .singbox || tunnel.runtimeCore == .mihomo)
             && store.active != nil
+        let runtimeCore = tunnel.runtimeCore
+        let prohibitVPN = tunnel.status.isActive
         latencyMethod = useCoreAPI ? .core : .entryTCP
-        for node in targets { latencies[node.id] = .testing }
+        // One assignment for all testing markers. The old code mutated
+        // the dictionary 51 times and then re-rendered a non-lazy list
+        // with 51 spinners on every single result.
+        latencies = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, LatencyState.testing) })
         let activeID = store.active?.id
-        Task { @MainActor in
-            defer { testingAll = false }
-            let chunkSize = 8
-            var index = 0
-            while index < targets.count {
-                let chunk = Array(targets[index..<min(index + chunkSize, targets.count)])
-                await withTaskGroup(of: (String, Int?).self) { group in
-                    for node in chunk {
-                        group.addTask {
-                            let ms: Int?
-                            if useCoreAPI, node.configID == activeID {
-                                ms = await Self.coreDelay(node: node)
-                            } else if let address = node.address, let port = node.port {
-                                ms = await Self.entryTCPLatency(host: address, port: port)
-                            } else {
-                                ms = nil
-                            }
-                            return (node.id, ms)
-                        }
+        testTask = Task { @MainActor in
+            defer {
+                if generation == testGeneration {
+                    testingAll = false
+                    testTask = nil
+                }
+            }
+            // Sliding window: at most 6 probes in flight, each probe is
+            // fully async (URLSession / NWConnection on its own queue),
+            // results are merged in batches so the list never re-renders
+            // row-by-row and scrolling stays responsive. Tapping the
+            // row again cancels via cancelLatencyTest().
+            let maxConcurrent = 6
+            var nextIndex = 0
+            var buffer: [String: LatencyState] = [:]
+            await withTaskGroup(of: (String, Int?).self) { group in
+                func probe(_ node: SRNode) async -> (String, Int?) {
+                    if Task.isCancelled { return (node.id, nil) }
+                    let ms: Int?
+                    if useCoreAPI, node.configID == activeID {
+                        ms = await Self.coreDelay(node: node, core: runtimeCore)
+                    } else if let address = node.address, let port = node.port {
+                        ms = await Self.entryTCPLatency(host: address, port: port, prohibitVPN: prohibitVPN)
+                    } else {
+                        ms = nil
                     }
-                    for await (id, ms) in group {
-                        latencies[id] = ms.map(LatencyState.ms) ?? .timeout
+                    return (node.id, ms)
+                }
+                while nextIndex < min(maxConcurrent, targets.count) {
+                    let node = targets[nextIndex]
+                    nextIndex += 1
+                    group.addTask { await probe(node) }
+                }
+                while let (id, ms) = await group.next() {
+                    if Task.isCancelled || generation != testGeneration {
+                        group.cancelAll()
+                        break
+                    }
+                    buffer[id] = ms.map(LatencyState.ms) ?? .timeout
+                    if buffer.count >= maxConcurrent {
+                        var merged = latencies
+                        for (k, v) in buffer { merged[k] = v }
+                        latencies = merged
+                        buffer.removeAll(keepingCapacity: true)
+                    }
+                    if nextIndex < targets.count {
+                        let node = targets[nextIndex]
+                        nextIndex += 1
+                        group.addTask { await probe(node) }
                     }
                 }
-                index += chunkSize
+            }
+            if !buffer.isEmpty, generation == testGeneration, !Task.isCancelled {
+                var merged = latencies
+                for (k, v) in buffer { merged[k] = v }
+                latencies = merged
             }
         }
     }
 
-    private static func coreDelay(node: SRNode) async -> Int? {
-        // sing-box selector outbounds are addressed by tag, mihomo by name.
-        let candidates = [node.tag, node.name]
-        for candidate in candidates {
-            let encoded = candidate.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? candidate
-            guard let url = URL(string: "http://127.0.0.1:9090/proxies/\(encoded)/delay?url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204&timeout=5000") else {
-                continue
-            }
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 6
-            request.cachePolicy = .reloadIgnoringLocalCacheData
-            if let (data, response) = try? await URLSession.shared.data(for: request),
-               let http = response as? HTTPURLResponse, http.statusCode == 200,
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let delay = (json["delay"] as? NSNumber)?.intValue, delay > 0 {
-                return delay
-            }
+    private static func coreDelay(node: SRNode, core: CoreType) async -> Int? {
+        // sing-box selector outbounds are addressed by tag, mihomo by
+        // name. The old code tried both sequentially with a 6s timeout
+        // each, so one dead node could hold a slot for 12s.
+        let candidate = core == .mihomo ? node.name : node.tag
+        let encoded = candidate.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? candidate
+        guard let url = URL(string: "http://127.0.0.1:9090/proxies/\(encoded)/delay?url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204&timeout=3000") else {
+            return nil
         }
-        return nil
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 3.5
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let delay = (json["delay"] as? NSNumber)?.intValue, delay > 0 else {
+            return nil
+        }
+        return delay
     }
 
-    private static func entryTCPLatency(host: String, port: Int) async -> Int? {
+    private static let latencyQueue = DispatchQueue(label: "decoder.latency", qos: .userInitiated, attributes: .concurrent)
+
+    private static func entryTCPLatency(host: String, port: Int, prohibitVPN: Bool) async -> Int? {
         guard !host.isEmpty, port > 0, port <= 65535,
               let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) else { return nil }
         let start = Date()
-        return await withCheckedContinuation { continuation in
-            let box = ResumeBox(continuation)
-            let parameters = NWParameters.tcp
-            // Never test through our own VPN interface.
-            parameters.prohibitedInterfaceTypes = [.other]
-            let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
-            let queue = DispatchQueue(label: "decoder.latency", qos: .userInitiated)
-            connection.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    let ms = max(1, Int(Date().timeIntervalSince(start) * 1000))
-                    connection.cancel()
-                    box.resume(ms)
-                case .failed, .cancelled:
+        let connectionBox = NWConnectionBox()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let box = ResumeBox(continuation)
+                let parameters = NWParameters.tcp
+                // Only prohibit the VPN interface while our tunnel is
+                // actually up; prohibiting .other unconditionally can
+                // leave NWConnection waiting with no viable path.
+                if prohibitVPN {
+                    parameters.prohibitedInterfaceTypes = [.other]
+                }
+                let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
+                connectionBox.connection = connection
+                connection.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready:
+                        let ms = max(1, Int(Date().timeIntervalSince(start) * 1000))
+                        connection.cancel()
+                        box.resume(ms)
+                    case .failed, .cancelled:
+                        connection.cancel()
+                        box.resume(nil)
+                    case .waiting:
+                        // No viable path right now (e.g. prohibited
+                        // interface was the only route): fail fast
+                        // instead of holding the slot until timeout.
+                        Self.latencyQueue.asyncAfter(deadline: .now() + 0.8) {
+                            connection.cancel()
+                            box.resume(nil)
+                        }
+                    default:
+                        break
+                    }
+                }
+                connection.start(queue: Self.latencyQueue)
+                Self.latencyQueue.asyncAfter(deadline: .now() + 2.5) {
                     connection.cancel()
                     box.resume(nil)
-                default:
-                    break
                 }
             }
-            connection.start(queue: queue)
-            queue.asyncAfter(deadline: .now() + 3) {
-                connection.cancel()
-                box.resume(nil)
-            }
+        } onCancel: {
+            connectionBox.connection?.cancel()
         }
     }
 
@@ -974,27 +989,81 @@ struct HomeView: View {
     // (same URL + stored core) display and test only once; the stored
     // duplicates themselves are not deleted.
 
+    private struct ConfigSnapshot {
+        var id: UUID
+        var name: String
+        var coreType: CoreType
+        var sourceURL: String?
+        var content: String
+        var updatedAt: Date
+    }
+
+    /// Parsing 51 nodes (JSON/YAML, flag lookup, name cleanup) used to
+    /// run synchronously on the main thread on every appear and every
+    /// config-signature change. Now snapshots are parsed off-main,
+    /// cached by signature, and only the finished groups are assigned
+    /// on the main actor in one state update.
     private func rebuildGroups() {
+        let snapshots = store.configurations.map {
+            ConfigSnapshot(id: $0.id, name: $0.name, coreType: $0.coreType,
+                           sourceURL: $0.sourceURL, content: $0.content, updatedAt: $0.updatedAt)
+        }
+        let signature = snapshots
+            .map { "\($0.id.uuidString)|\($0.updatedAt.timeIntervalSince1970)|\($0.content.count)" }
+            .joined(separator: ";")
+        guard signature != lastRebuildSignature || groups.isEmpty else {
+            refreshCurrentNodeID()
+            return
+        }
+        lastRebuildSignature = signature
+        rebuildGeneration += 1
+        let generation = rebuildGeneration
+        let activeID = store.active?.id
+        rebuildTask?.cancel()
+        rebuildTask = Task.detached(priority: .userInitiated) {
+            let result = Self.makeGroups(snapshots: snapshots, activeID: activeID)
+            if Task.isCancelled { return }
+            await MainActor.run {
+                guard generation == rebuildGeneration else { return }
+                groups = result
+                displayedNodeIDs = Set(result.flatMap { $0.nodes.map(\.id) })
+                latencies = latencies.filter { displayedNodeIDs.contains($0.key) }
+                refreshCurrentNodeID()
+            }
+        }
+    }
+
+    private func refreshCurrentNodeID() {
+        guard let active = store.active else { currentNodeID = nil; return }
+        let tag = XrayNodeSelection.selectedTag(for: active.id)
+        for group in groups where group.configID == active.id {
+            currentNodeID = (group.nodes.first(where: { $0.tag == tag || $0.name == tag }) ?? group.nodes.first)?.id
+            return
+        }
+        // Duplicate subscription dedupe may display the twin profile;
+        // keep the previously selected displayed row if it still exists.
+        if let currentNodeID, displayedNodeIDs.contains(currentNodeID) { return }
+        currentNodeID = groups.first?.nodes.first?.id
+    }
+
+    private static func makeGroups(snapshots: [ConfigSnapshot], activeID: UUID?) -> [SRGroup] {
         var localNodes: [SRNode] = []
         var subscriptionGroups: [SRGroup] = []
         var seenSubscriptionKeys: Set<String> = []
-
-        // Active profile first so dedupe keeps the one in use.
-        let ordered = store.configurations.sorted { a, b in
-            if a.id == store.active?.id { return true }
-            if b.id == store.active?.id { return false }
+        let ordered = snapshots.sorted { a, b in
+            if a.id == activeID { return true }
+            if b.id == activeID { return false }
             return a.updatedAt > b.updatedAt
         }
-
         for config in ordered {
-            let nodes = Self.parseNodes(from: config)
+            let nodes = parseNodes(from: config).map(enrich)
             if let sourceURL = config.sourceURL, !sourceURL.isEmpty {
                 let key = "\(sourceURL)|\(config.coreType.rawValue)"
                 guard !seenSubscriptionKeys.contains(key) else { continue }
                 seenSubscriptionKeys.insert(key)
                 subscriptionGroups.append(SRGroup(
                     id: config.id.uuidString,
-                    title: Self.subscriptionTitle(config: config, nodes: nodes),
+                    title: subscriptionTitle(config: config, nodes: nodes),
                     configID: config.id,
                     isLocal: false,
                     sourceHost: URL(string: sourceURL)?.host,
@@ -1004,7 +1073,6 @@ struct HomeView: View {
                 localNodes.append(contentsOf: nodes)
             }
         }
-
         var result: [SRGroup] = []
         if !localNodes.isEmpty {
             result.append(SRGroup(
@@ -1017,14 +1085,39 @@ struct HomeView: View {
             ))
         }
         result.append(contentsOf: subscriptionGroups)
-        groups = result
+        return result
     }
 
-    private static func subscriptionTitle(config: Configuration, nodes: [SRNode]) -> String {
+    private static func enrich(_ node: SRNode) -> SRNode {
+        var node = node
+        node.displayNameText = strippedFlagName(node.name)
+        node.flagText = flagEmoji(for: node.name)
+        return node
+    }
+
+    private static func normalizedTitle(_ text: String) -> String {
+        strippedFlagName(text)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+    }
+
+    private static func subscriptionTitle(config: ConfigSnapshot, nodes: [SRNode]) -> String {
         let name = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let firstNodeName = nodes.first?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let normalizedName = normalizedTitle(name)
         let looksLikeURL = name.contains("://") || name.contains("/")
-        if !name.isEmpty, !looksLikeURL, name != firstNodeName {
+        // Importers often name the profile after its first node (with
+        // or without the flag prefix, sometimes a longer/shorter form).
+        // Any of those must fall back to the subscription source name,
+        // never show a node name as the group title.
+        let matchesNode = nodes.contains { node in
+            let nodeName = normalizedTitle(node.name)
+            guard !nodeName.isEmpty, !normalizedName.isEmpty else { return false }
+            if normalizedName == nodeName { return true }
+            if normalizedName.hasPrefix(nodeName) || nodeName.hasPrefix(normalizedName) { return true }
+            let common = zip(normalizedName, nodeName).prefix(while: { $0 == $1 }).count
+            return common >= 12
+        }
+        if !name.isEmpty, !looksLikeURL, !matchesNode {
             return name
         }
         if let host = config.sourceURL.flatMap({ URL(string: $0)?.host }), !host.isEmpty {
@@ -1033,7 +1126,7 @@ struct HomeView: View {
         return "订阅"
     }
 
-    private static func parseNodes(from config: Configuration) -> [SRNode] {
+    private static func parseNodes(from config: ConfigSnapshot) -> [SRNode] {
         let isLocal = (config.sourceURL ?? "").isEmpty
         if config.coreType == .mihomo || config.content.contains("proxies:") {
             return parseMihomoNodes(from: config, isLocal: isLocal)
@@ -1095,7 +1188,7 @@ struct HomeView: View {
         }
     }
 
-    private static func parseMihomoNodes(from config: Configuration, isLocal: Bool) -> [SRNode] {
+    private static func parseMihomoNodes(from config: ConfigSnapshot, isLocal: Bool) -> [SRNode] {
         var nodes: [SRNode] = []
         var inProxies = false
         var current: [String: String] = [:]
@@ -1185,7 +1278,12 @@ struct HomeView: View {
     // MARK: Flag / display name
 
     private func displayName(of node: SRNode) -> String {
-        var name = node.name.trimmingCharacters(in: .whitespaces)
+        if !node.displayNameText.isEmpty { return node.displayNameText }
+        return Self.strippedFlagName(node.name)
+    }
+
+    private static func strippedFlagName(_ raw: String) -> String {
+        var name = raw.trimmingCharacters(in: .whitespaces)
         let scalars = Array(name.unicodeScalars)
         if scalars.count >= 2,
            (0x1F1E6...0x1F1FF).contains(scalars[0].value),
@@ -1193,10 +1291,10 @@ struct HomeView: View {
             name = String(String.UnicodeScalarView(scalars.dropFirst(2)))
                 .trimmingCharacters(in: .whitespaces)
         }
-        return name.isEmpty ? node.name : name
+        return name.isEmpty ? raw : name
     }
 
-    private func flagEmoji(for name: String) -> String? {
+    private static func flagEmoji(for name: String) -> String? {
         let scalars = Array(name.unicodeScalars)
         if scalars.count >= 2,
            (0x1F1E6...0x1F1FF).contains(scalars[0].value),
@@ -1238,13 +1336,145 @@ struct HomeView: View {
     }
 }
 
+
+// MARK: - Equatable node row
+//
+// Latency results arrive in batches; with Equatable rows SwiftUI only
+// re-renders rows whose node/selection/latency actually changed,
+// instead of rebuilding all 51 rows (each previously recomputing the
+// current node, flag lookup and display name) per result.
+
+private struct SRNodeRow: View, Equatable {
+    var node: SRNode
+    var selected: Bool
+    var latency: LatencyState?
+    var onTap: () -> Void
+    var onInfo: () -> Void
+    var onEdit: () -> Void
+    var onDelete: () -> Void
+
+    static func == (lhs: SRNodeRow, rhs: SRNodeRow) -> Bool {
+        lhs.node == rhs.node && lhs.selected == rhs.selected && lhs.latency == rhs.latency
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(selected ? Brand.Color.neon : Color.clear)
+                .frame(width: 7, height: 7)
+            ZStack {
+                Circle().fill(Color.clear)
+                    .overlay(Circle().strokeBorder(Color.black.opacity(0.10), lineWidth: 0.8))
+                if let flag = node.flagText {
+                    Text(flag).font(.system(size: 17))
+                } else {
+                    Image(systemName: "globe")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Brand.Color.secondaryText)
+                }
+            }
+            .frame(width: 32, height: 32)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(node.displayNameText.isEmpty ? node.name : node.displayNameText)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.black)
+                    .lineLimit(1)
+                Text(node.subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Brand.Color.secondaryText)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            latencyView
+            Button(action: onInfo) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Brand.Color.secondaryText)
+                    .frame(width: 30, height: 40)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("节点信息")
+        }
+        .frame(minHeight: 64)
+        .padding(.horizontal, 12)
+        .background {
+            if selected {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Brand.Color.neon.opacity(0.07))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Brand.Color.neon.opacity(0.45), lineWidth: 1)
+                    )
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 3)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
+        .contextMenu {
+            if node.isLocal {
+                Button(action: onEdit) {
+                    Label("编辑本地节点", systemImage: "pencil")
+                }
+                Button(role: .destructive, action: onDelete) {
+                    Label("删除本地节点", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var latencyView: some View {
+        switch latency {
+        case .testing:
+            // No per-row spinner: 51 simultaneous ProgressViews were
+            // part of the freeze. One spinner lives in the top card.
+            Text("···")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Brand.Color.secondaryText)
+                .frame(minWidth: 42, alignment: .trailing)
+        case .ms(let value):
+            Text("\(value)ms")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(value < 150 ? Color.green : (value < 400 ? Color.orange : Brand.Color.danger))
+                .frame(minWidth: 42, alignment: .trailing)
+        case .timeout:
+            Text("超时")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Brand.Color.danger)
+                .frame(minWidth: 42, alignment: .trailing)
+        case nil:
+            Text("—")
+                .font(.system(size: 13))
+                .foregroundStyle(Brand.Color.secondaryText)
+                .frame(minWidth: 42, alignment: .trailing)
+        }
+    }
+}
+
 // MARK: - Glass helpers (transparent on white, edge + light shadow)
 
 private extension View {
     @ViewBuilder
-    func glassCard(cornerRadius: CGFloat) -> some View {
+    func glassCard(cornerRadius: CGFloat, lightweight: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(iOS 26.0, *) {
+        if lightweight {
+            // A 51-row group card must not carry a live glassEffect +
+            // shadow over its whole height: that offscreen pass is a
+            // scroll/freeze cost. Translucent tint + hairline edge
+            // keeps the transparent-glass look on white at no cost.
+            self
+                .background {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.55), Brand.Color.neon.opacity(0.05)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                }
+                .overlay(shape.strokeBorder(Color.black.opacity(0.09), lineWidth: 0.8))
+        } else if #available(iOS 26.0, *) {
             self
                 .background { Color.clear.glassEffect(.clear, in: shape) }
                 .overlay(shape.strokeBorder(Color.black.opacity(0.09), lineWidth: 0.8))
@@ -1287,6 +1517,10 @@ private extension View {
             self
         }
     }
+}
+
+private final class NWConnectionBox {
+    var connection: NWConnection?
 }
 
 private final class ResumeBox {

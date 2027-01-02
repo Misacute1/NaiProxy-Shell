@@ -70,7 +70,11 @@ final class TunnelManager: ObservableObject {
     private var didConnect: Bool = false
 
     private var transitionTimeoutTask: Task<Void, Never>?
-    private static let transitionTimeoutNanos: UInt64 = 35 * 1_000_000_000
+    private static let transitionTimeoutNanos: UInt64 = 15 * 1_000_000_000
+    /// Incremented on every start/stop request. A slow config build
+    /// or preference save from a superseded request must never start
+    /// the tunnel after the user already cancelled / toggled back.
+    private var operationGeneration = 0
 
     private init() {
         setupStatusObserver()
@@ -78,42 +82,94 @@ final class TunnelManager: ObservableObject {
     }
 
     func reload() async {
-        do {
-            let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-            let m = managers.first(where: {
-                ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == EVCore.Identifier.networkExtension
-            }) ?? managers.first ?? NETunnelProviderManager()
-            self.manager = m
-            self.status = m.connection.status
-            self.isReady = true
-            if m.connection.status == .connected {
-                self.didConnect = true
-                if self.connectedAt == nil { self.connectedAt = Date() }
-                refreshCoreStatus(retries: 3)
+        // loadAllFromPreferences can hang on a wedged NE daemon; the
+        // switch stayed grey/disabled forever because isReady only
+        // flipped after it returned. Race it with a timeout and mark
+        // ready either way — ensureManager re-saves before any start.
+        let managers = await Self.withTimeout(seconds: 5) {
+            try? await NETunnelProviderManager.loadAllFromPreferences()
+        } ?? nil
+        await MainActor.run {
+            if let managers {
+                let m = managers.first(where: {
+                    ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == EVCore.Identifier.networkExtension
+                }) ?? managers.first ?? NETunnelProviderManager()
+                self.manager = m
+                self.status = m.connection.status
+                if m.connection.status == .connected {
+                    self.didConnect = true
+                    if self.connectedAt == nil { self.connectedAt = Date() }
+                }
+            } else if self.manager == nil {
+                self.manager = NETunnelProviderManager()
             }
-        } catch {
-            self.lastError = Self.userFacingError(error)
             self.isReady = true
+        }
+        if status == .connected {
+            refreshCoreStatus(retries: 3)
+        }
+    }
+
+    /// Runs an async operation with a hard timeout. The underlying
+    /// NE call may still finish later; callers guard with
+    /// operationGeneration so a late completion cannot take effect.
+    private static func withTimeout<T>(seconds: Double, operation: @escaping () async -> T?) async -> T? {
+        await withTaskGroup(of: T?.self) { group in
+            group.addTask { await operation() }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
         }
     }
 
     func setEnabled(_ on: Bool, configuration: Configuration?, coreType: CoreType? = nil) async {
         guard let configuration else {
-            lastError = "No configuration is active."
+            await MainActor.run { lastError = "No configuration is active." }
             return
         }
         // Runtime core is the user's explicit choice. The profile's
         // stored coreType is only its import format and must never
         // override that choice (the build25 "picked Xray, ran sing-box" bug).
         let runtime = coreType ?? ConfigurationStore.shared.selectedCore
+        operationGeneration += 1
+        let generation = operationGeneration
         do {
             if on {
-                didConnect = false
-                coreRunning = false
-                lastError = nil
-                let content = try effectiveContent(for: configuration, coreType: runtime)
-                runtimeCore = runtime
+                await MainActor.run {
+                    didConnect = false
+                    coreRunning = false
+                    lastError = nil
+                    runtimeCore = runtime
+                }
+                // Config generation (JSON/YAML conversion for 51 nodes)
+                // runs detached, never on the main thread, and the
+                // switch stays responsive while it builds.
+                let contentSnapshot = configuration.content
+                let configID = configuration.id
+                let mode = ProxyModeStore.shared.mode
+                let selectedTag = XrayNodeSelection.selectedTag(for: configID)
+                let content = try await Task.detached(priority: .userInitiated) {
+                    try CoreConfigBuilder.build(
+                        content: contentSnapshot,
+                        coreType: runtime,
+                        mode: mode,
+                        selectedTag: selectedTag
+                    )
+                }.value
+                guard generation == operationGeneration, !Task.isCancelled else {
+                    // Superseded / cancelled while building: roll back.
+                    try? await disableTunnel()
+                    return
+                }
                 let m = try await ensureManager(configuration: configuration, coreType: runtime, content: content)
+                guard generation == operationGeneration, !Task.isCancelled else {
+                    try? await disableTunnel()
+                    return
+                }
                 if runtime == .xray || runtime == .singbox {
                     let geoDir = EVCore.resourcesURL(for: .xray)
                     Task.detached(priority: .utility) {
@@ -128,14 +184,22 @@ final class TunnelManager: ObservableObject {
                     useZashboard: true
                 )
                 try m.connection.startVPNTunnel(options: payload.asStartOptions)
+                // If the extension never reports a status change, the
+                // transition timeout still forces a reset; schedule it
+                // here too in case no NEVPNStatusDidChange arrives.
+                await MainActor.run { scheduleTransitionTimeout(for: .connecting) }
             } else {
-                pendingReconnect = false
-                coreRunning = false
+                await MainActor.run {
+                    pendingReconnect = false
+                    coreRunning = false
+                }
                 try await disableTunnel()
             }
         } catch {
-            lastError = Self.userFacingError(error)
-            coreRunning = false
+            await MainActor.run {
+                lastError = Self.userFacingError(error)
+                coreRunning = false
+            }
         }
     }
 
@@ -177,7 +241,7 @@ final class TunnelManager: ObservableObject {
         lastError = nil
     }
 
-    func waitForTerminalStatus(timeoutSeconds: Double = 30) async {
+    func waitForTerminalStatus(timeoutSeconds: Double = 8) async {
         let deadline = Date().addingTimeInterval(timeoutSeconds)
         while status.isTransitioning, Date() < deadline {
             try? await Task.sleep(nanoseconds: 200_000_000)
@@ -260,19 +324,37 @@ final class TunnelManager: ObservableObject {
             m.isOnDemandEnabled = false
         }
 
-        try await m.saveToPreferences()
-        try await m.loadFromPreferences()
-        manager = m
+        // Preference save/load can hang waiting on the NE daemon or a
+        // permission prompt. Bound both: a save timeout aborts the
+        // start with a visible error; a load timeout after a good
+        // save must not block starting with the in-memory manager.
+        let saved = await Self.withTimeout(seconds: 8) { () -> Bool? in
+            do { try await m.saveToPreferences(); return true } catch { return nil }
+        }
+        guard saved == true else {
+            throw NSError(domain: "DecoderSec", code: -30, userInfo: [
+                NSLocalizedDescriptionKey: "保存 VPN 配置超时，请再点一次开关重试",
+            ])
+        }
+        _ = await Self.withTimeout(seconds: 5) { () -> Bool? in
+            do { try await m.loadFromPreferences(); return true } catch { return nil }
+        }
+        await MainActor.run { manager = m }
         return m
     }
 
     private func disableTunnel() async throws {
         guard let m = manager else { return }
+        // Stop first: the old order awaited saveToPreferences before
+        // stopping, so a hung save left the tunnel up and the switch
+        // unresponsive.
+        m.connection.stopVPNTunnel()
         if m.isOnDemandEnabled {
             m.isOnDemandEnabled = false
-            try await m.saveToPreferences()
+            _ = await Self.withTimeout(seconds: 5) { () -> Bool? in
+                do { try await m.saveToPreferences(); return true } catch { return nil }
+            }
         }
-        m.connection.stopVPNTunnel()
     }
 
     private func setupStatusObserver() {
