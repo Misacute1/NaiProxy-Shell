@@ -98,7 +98,7 @@ struct NodePickerView: View {
                 }
                 .accessibilityAddTraits(selectedTag == node.tag ? .isSelected : [])
                 .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selectedTag)
-                .listRowSeparator(.hidden)
+                .listRowSeparatorTint(Brand.Color.hairline)
                 .listRowBackground(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(selectedTag == node.tag
