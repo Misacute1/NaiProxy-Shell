@@ -207,15 +207,16 @@ struct HomeView: View {
         return String(format: "%02d:%02d", m, s)
     }
 
-    private func trafficText(_ bytes: Int64, available: Bool) -> String {
-        guard available else { return "—" }
-        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .binary)
-    }
+    private static let byteFormatter: ByteCountFormatter = {
+        let f = ByteCountFormatter()
+        f.countStyle = .binary
+        return f
+    }()
 
     private func speedText(_ speed: Int64, total: Int64, available: Bool) -> String {
         guard available else { return "—" }
-        let s = ByteCountFormatter.string(fromByteCount: speed, countStyle: .binary)
-        let t = ByteCountFormatter.string(fromByteCount: total, countStyle: .binary)
+        let s = Self.byteFormatter.string(fromByteCount: speed)
+        let t = Self.byteFormatter.string(fromByteCount: total)
         return "\(s)/s · \(t)"
     }
 

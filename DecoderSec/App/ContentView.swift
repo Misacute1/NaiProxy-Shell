@@ -190,7 +190,7 @@ private struct DashboardTabView: View {
     private var speedCard: some View {
         HStack(spacing: 16) {
             metric("arrow.down.circle.fill", "下载速度", speedText(tunnel.tunnelTraffic.downSpeed), "总量 " + bytesText(tunnel.tunnelTraffic.down))
-            Divider().frame(height: 52)
+            Divider().frame(height: 52).overlay(Brand.Color.hairline)
             metric("arrow.up.circle.fill", "上传速度", speedText(tunnel.tunnelTraffic.upSpeed), "总量 " + bytesText(tunnel.tunnelTraffic.up))
         }
         .padding(18)
@@ -289,9 +289,15 @@ private struct DashboardTabView: View {
         return String(format: "%02d:%02d", m, s)
     }
 
+    private static let byteFormatter: ByteCountFormatter = {
+        let f = ByteCountFormatter()
+        f.countStyle = .binary
+        return f
+    }()
+
     private func bytesText(_ bytes: Int64) -> String {
         guard tunnel.tunnelTraffic.available else { return "0 B" }
-        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .binary)
+        return Self.byteFormatter.string(fromByteCount: bytes)
     }
 
     private func speedText(_ speed: Int64) -> String {

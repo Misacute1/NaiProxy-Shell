@@ -8,6 +8,17 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension View {
+    @ViewBuilder
+    func scrollContentBackgroundIfAvailable() -> some View {
+        if #available(iOS 16.0, *) {
+            self.scrollContentBackground(.hidden)
+        } else {
+            self
+        }
+    }
+}
+
 struct ConfigurationsView: View {
     @EnvironmentObject private var store: ConfigurationStore
     @EnvironmentObject private var tunnel: TunnelManager
@@ -40,14 +51,14 @@ struct ConfigurationsView: View {
                     Button {
                         quickConnect(config)
                     } label: {
-                        Label(String(localized: "Connect"), systemImage: "bolt.fill")
+                        Label("连接", systemImage: "bolt.fill")
                     }
                     .tint(.mint)
                     if XrayNodeCatalog.nodes(from: config.content).count > 1 {
                         Button {
                             pendingNodeConfig = config
                         } label: {
-                            Label(String(localized: "Servers"), systemImage: "list.bullet")
+                            Label("节点", systemImage: "list.bullet")
                         }
                         .tint(.blue)
                     }
@@ -57,20 +68,20 @@ struct ConfigurationsView: View {
                         Button {
                             updateSubscription(config)
                         } label: {
-                            Label("Update", systemImage: "arrow.clockwise")
+                            Label("更新", systemImage: "arrow.clockwise")
                         }
                         .tint(.green)
                     }
                     Button {
                         promptRename(config)
                     } label: {
-                        Label("Rename", systemImage: "pencil")
+                        Label("重命名", systemImage: "pencil")
                     }
                     .tint(.blue)
                     Button(role: .destructive) {
                         pendingDelete = config
                     } label: {
-                        Label("Delete", systemImage: "trash")
+                        Label("删除", systemImage: "trash")
                     }
                 }
             }
@@ -81,13 +92,13 @@ struct ConfigurationsView: View {
                     Image(systemName: "doc.badge.plus")
                         .font(.system(size: 26))
                         .foregroundStyle(.secondary)
-                    Text(String(localized: "No configurations"))
+                    Text("还没有配置")
                         .font(.headline)
-                    Text(String(localized: "Create one, import a file, or add a subscription."))
+                    Text("新建一个、导入文件，或添加订阅。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
-                    Button(String(localized: "Subscribe")) { showSubscribe = true }
+                    Button("添加订阅") { showSubscribe = true }
                         .buttonStyle(.borderedProminent)
                         .padding(.top, 4)
                 }
@@ -95,6 +106,8 @@ struct ConfigurationsView: View {
             }
         }
 
+        .scrollContentBackgroundIfAvailable()
+        .background(Brand.Color.void.ignoresSafeArea())
         .refreshable {
             await refreshSubscriptions()
         }
@@ -109,17 +122,17 @@ struct ConfigurationsView: View {
                         Button {
                             promptCreate()
                         } label: {
-                            Label("New", systemImage: "plus")
+                            Label("新建", systemImage: "plus")
                         }
                         Button {
                             fileImporting = true
                         } label: {
-                            Label("Import from file", systemImage: "doc")
+                            Label("从文件导入", systemImage: "doc")
                         }
                         Button {
                             showSubscribe = true
                         } label: {
-                            Label("Subscribe", systemImage: "link")
+                            Label("添加订阅", systemImage: "link")
                         }
                         if store.configurationsForSelectedCore.contains(where: { $0.sourceURL != nil }) {
                             Button {
@@ -181,9 +194,12 @@ struct ConfigurationsView: View {
                     .foregroundStyle(activeID == config.id ? Brand.Color.neon : Brand.Color.secondaryText)
             }
             .frame(width: 36, height: 36)
+            .contentShape(Circle())
             .onTapGesture {
                 activate(config)
             }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(activeID == config.id ? "当前配置" : "设为当前配置")
             VStack(alignment: .leading) {
                 Text(config.name)
                     .lineLimit(1)
@@ -208,12 +224,13 @@ struct ConfigurationsView: View {
             Button {
                 quickConnect(config)
             } label: {
-                Image(systemName: "bolt.circle.fill")
+                Image(systemName: activeID == config.id && tunnel.status.isActive
+                      ? "power.circle.fill" : "bolt.circle.fill")
                     .font(.title3)
             }
             .buttonStyle(.borderless)
             .foregroundStyle(activeID == config.id && tunnel.status.isActive ? Color.green : Color.accentColor)
-            .accessibilityLabel(String(localized: "Connect"))
+            .accessibilityLabel(activeID == config.id && tunnel.status.isActive ? "断开" : "连接")
         }
         .contentShape(Rectangle())
     }
@@ -324,6 +341,12 @@ struct ConfigurationsView: View {
 
     private func quickConnect(_ config: Configuration) {
         guard !quickConnecting else { return }
+        // Already running this config: the bolt is a disconnect toggle,
+        // not a disconnect+reconnect cycle.
+        if tunnel.status.isActive, activeID == config.id {
+            Task { await tunnel.disconnect() }
+            return
+        }
         quickConnecting = true
         Task { @MainActor in
             defer { quickConnecting = false }
