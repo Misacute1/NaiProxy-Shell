@@ -155,6 +155,24 @@ enum ShareLinkToXray {
                 "host": q["host"] ?? host,
                 "mode": q["mode"] ?? "auto",
             ]
+        case "tcp", "raw":
+            // headerType=http is HTTP camouflage over TCP; without
+            // tcpSettings the core dials bare TCP and the server
+            // (expecting an HTTP request head) drops it.
+            if (q["headertype"] ?? "").lowercased() == "http" {
+                let hosts = (q["host"] ?? host).split(separator: ",").map(String.init)
+                stream["tcpSettings"] = [
+                    "header": [
+                        "type": "http",
+                        "request": [
+                            "version": "1.1",
+                            "method": "GET",
+                            "path": [(q["path"] ?? "/")],
+                            "headers": ["Host": hosts],
+                        ],
+                    ],
+                ]
+            }
         default:
             break
         }
@@ -201,9 +219,20 @@ enum ShareLinkToXray {
         var stream: [String: Any] = ["network": network]
         if tls == "tls" {
             stream["security"] = "tls"
-            stream["tlsSettings"] = [
+            var tlsSettings: [String: Any] = [
                 "serverName": (obj["sni"] as? String) ?? (obj["host"] as? String) ?? host,
             ]
+            // VMess JSON spells these allowInsecure / fp / alpn;
+            // dropping them broke self-signed and CDN-fronted nodes.
+            let insecure = obj["allowInsecure"] ?? obj["allowinsecure"] ?? obj["insecure"]
+            tlsSettings["allowInsecure"] = (insecure as? Bool)
+                ?? truthy(insecure as? String)
+                || (intValue(insecure) ?? 0) != 0
+            if let fp = obj["fp"] as? String, !fp.isEmpty { tlsSettings["fingerprint"] = fp }
+            if let alpn = obj["alpn"] as? String, !alpn.isEmpty {
+                tlsSettings["alpn"] = alpn.split(separator: ",").map(String.init)
+            }
+            stream["tlsSettings"] = tlsSettings
         } else {
             stream["security"] = "none"
         }
@@ -261,6 +290,16 @@ enum ShareLinkToXray {
             ]
             if let alpn = q["alpn"] { tls["alpn"] = alpn.split(separator: ",").map(String.init) }
             stream["tlsSettings"] = tls
+        } else if (stream["security"] as? String) == "reality" {
+            // Trojan+REALITY links carry pbk/sid like VLESS; without
+            // realitySettings the core dials plain TLS and fails.
+            stream["realitySettings"] = [
+                "serverName": q["sni"] ?? q["peer"] ?? "",
+                "fingerprint": q["fp"] ?? "chrome",
+                "publicKey": q["pbk"] ?? "",
+                "shortId": q["sid"] ?? "",
+                "spiderX": q["spx"] ?? "",
+            ]
         }
         // Trojan over ws/grpc/httpupgrade needs its transport settings,
         // otherwise the core dials plain TCP and the node never connects.
@@ -382,7 +421,11 @@ enum ShareLinkToXray {
 
     private static func parseHysteria2(_ url: URL) throws -> ParsedNode {
         // Xray outbound uses protocol "hysteria2" on recent cores.
-        let auth = decodedCredential(url.user) ?? ""
+        // Panels often emit hy2://user:pass@host — the auth string
+        // is the whole userinfo; taking only url.user dropped the
+        // password half and the node could never authenticate.
+        let authUser = decodedCredential(url.user) ?? ""
+        let auth = decodedCredential(url.password).map { "\(authUser):\($0)" } ?? authUser
         guard let host = url.host, let port = validPort(url.port ?? 443) else { throw ShareLinkError.invalidURI }
         let q = queryDict(url)
         let name = fragmentName(url) ?? host

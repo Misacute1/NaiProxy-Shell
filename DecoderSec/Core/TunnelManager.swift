@@ -215,9 +215,34 @@ final class TunnelManager: ObservableObject {
             root["decoderMode"] = mode.rawValue
             if configuration.coreType == .xray, mode != .rule {
                 var routing = (root["routing"] as? [String: Any]) ?? [:]
+                let targetTag: String
+                if mode == .direct {
+                    // Full-JSON subscriptions may have no freedom
+                    // outbound tagged "direct" (or none at all);
+                    // routing to a missing tag makes Xray reject /
+                    // blackhole everything in direct mode. Resolve
+                    // the real freedom tag, injecting one if absent.
+                    var outbounds = (root["outbounds"] as? [[String: Any]]) ?? []
+                    if let freedom = outbounds.first(where: {
+                        (($0["protocol"] as? String)?.lowercased() == "freedom")
+                    }), let tag = freedom["tag"] as? String, !tag.isEmpty {
+                        targetTag = tag
+                    } else {
+                        var tag = "direct"
+                        var n = 2
+                        while outbounds.contains(where: { ($0["tag"] as? String) == tag }) {
+                            tag = "direct-\(n)"; n += 1
+                        }
+                        outbounds.append(["tag": tag, "protocol": "freedom"])
+                        root["outbounds"] = outbounds
+                        targetTag = tag
+                    }
+                } else {
+                    targetTag = XrayNodeSelection.validTag(for: configuration.id, content: configuration.content) ?? "proxy"
+                }
                 routing["rules"] = [[
                     "type": "field",
-                    "outboundTag": mode == .direct ? "direct" : (XrayNodeSelection.validTag(for: configuration.id, content: configuration.content) ?? "proxy"),
+                    "outboundTag": targetTag,
                     "network": "tcp,udp",
                 ]]
                 root["routing"] = routing

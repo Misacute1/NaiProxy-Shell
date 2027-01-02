@@ -207,8 +207,12 @@ extension SingBoxNormalizer {
         route["final"] = decoderMode == "direct" ? directTag : selectorTag
         var singRules: [[String: Any]] = [["protocol": "dns", "outbound": dnsTag]]
         if decoderMode == "rule" {
-            singRules.append(["ip_is_private": true, "outbound": "direct"])
-            singRules.append(["domain_suffix": ["cn"], "outbound": "direct"])
+            // Use the resolved directTag, not the literal "direct":
+            // when a proxy node owns that tag the real direct
+            // outbound is renamed (direct-2), and literal rules
+            // would send private/CN traffic through that proxy.
+            singRules.append(["ip_is_private": true, "outbound": directTag])
+            singRules.append(["domain_suffix": ["cn"], "outbound": directTag])
         }
         route["rules"] = singRules
         root["route"] = route

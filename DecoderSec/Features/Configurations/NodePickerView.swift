@@ -58,8 +58,12 @@ struct NodePickerView: View {
                     }
                 } label: {
                     HStack(spacing: 12) {
-                        Circle().fill(selectedTag == node.tag ? Brand.Color.neon : Brand.Color.neon.opacity(0.25))
-                            .frame(width: 8, height: 8)
+                        ZStack {
+                            Circle().stroke(Brand.Color.neon.opacity(selectedTag == node.tag ? 0.55 : 0.25), lineWidth: 1.2)
+                                .frame(width: 16, height: 16)
+                            Circle().fill(selectedTag == node.tag ? Brand.Color.neon : Brand.Color.neon.opacity(0.25))
+                                .frame(width: 8, height: 8)
+                        }
                         VStack(alignment: .leading, spacing: 4) {
                             Text(node.displayName)
                                 .font(selectedTag == node.tag ? Brand.Font.callout(15) : Brand.Font.body(15))
@@ -95,9 +99,17 @@ struct NodePickerView: View {
                 .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selectedTag)
                 .listRowSeparatorTint(Brand.Color.hairline)
                 .listRowBackground(
-                    selectedTag == node.tag
-                        ? Brand.Color.neon.opacity(0.12)
-                        : Brand.Color.surface.opacity(0.55)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(selectedTag == node.tag
+                            ? Brand.Color.neon.opacity(0.14)
+                            : Brand.Color.surface.opacity(0.55))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(selectedTag == node.tag ? Brand.Color.neon.opacity(0.45) : SwiftUI.Color.white.opacity(0.35),
+                                        lineWidth: 0.8)
+                        )
+                        .padding(.vertical, 2)
+                        .padding(.horizontal, 4)
                 )
             }
         }

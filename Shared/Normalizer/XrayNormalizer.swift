@@ -129,6 +129,12 @@ enum XrayNormalizer: JSONCoreNormalizer {
 
             guard ruleHasSelectors(copy) || copy["outboundTag"] != nil else { return nil }
             if copy["outboundTag"] != nil && !ruleHasSelectors(copy) { return nil }
+            // A rule pointing at a tag no outbound defines makes
+            // Xray reject the whole config; remap to the fallback.
+            if let tag = copy["outboundTag"] as? String,
+               !outbounds.contains(where: { ($0["tag"] as? String) == tag }) {
+                copy["outboundTag"] = fallbackOutbound
+            }
             return copy
         }
 

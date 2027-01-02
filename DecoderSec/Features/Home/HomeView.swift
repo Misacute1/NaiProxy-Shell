@@ -364,7 +364,10 @@ struct HomeView: View {
                     ProgressView().tint(.white)
                 } else {
                     Image(systemName: tunnel.status.isActive ? "power" : "bolt.fill")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
+                        .frame(width: 28, height: 28)
+                        .background(SwiftUI.Color.white.opacity(0.22), in: Circle())
+                        .overlay(Circle().stroke(SwiftUI.Color.white.opacity(0.45), lineWidth: 0.8))
                 }
                 Text(connectTitle)
                     .font(Brand.Font.display(17))
@@ -380,6 +383,11 @@ struct HomeView: View {
                         endPoint: .bottomTrailing
                     ),
                     in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .stroke(LinearGradient(colors: [SwiftUI.Color.white.opacity(0.75), SwiftUI.Color.white.opacity(0.08)],
+                                               startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 )
                 .neonGlow(radius: 14, opacity: isToggleDisabled ? 0.12 : 0.42)
         }
