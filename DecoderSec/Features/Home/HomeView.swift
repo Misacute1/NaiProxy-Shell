@@ -2,500 +2,865 @@
 //  HomeView.swift
 //  DecoderSec
 //
-//  decoder sec. home — one composition: brand, status, connect.
+//  代理首页 — Shadowrocket 式分组：当前节点 + 开关 / 全局路由 /
+//  连通性测试，节点按订阅与本地分组。旧仪表盘卡整页移除。
 //
 
+import Network
 import NetworkExtension
 import SwiftUI
 import Combine
+import UniformTypeIdentifiers
+
+// MARK: - Node / group model (parsed from stored configurations)
+
+private struct SRNode: Identifiable, Hashable {
+    var configID: UUID
+    var configName: String
+    var core: CoreType
+    var tag: String
+    var name: String
+    var proto: String?
+    var transport: String?
+    var udp: Bool
+    var address: String?
+    var port: Int?
+
+    var id: String { "\(configID.uuidString)|\(tag)" }
+
+    var subtitle: String {
+        var parts: [String] = []
+        if let proto, !proto.isEmpty { parts.append(proto.uppercased()) }
+        if let transport, !transport.isEmpty { parts.append(transport.uppercased()) }
+        if udp { parts.append("UDP") }
+        return parts.isEmpty ? "—" : parts.joined(separator: " / ")
+    }
+}
+
+private struct SRGroup: Identifiable, Hashable {
+    var id: String
+    var title: String
+    var configID: UUID?
+    var core: CoreType?
+    var isLocal: Bool
+    var sourceHost: String?
+    var nodes: [SRNode]
+}
+
+private enum LatencyState: Equatable {
+    case testing
+    case ms(Int)
+    case timeout
+}
+
+// MARK: - Home
 
 struct HomeView: View {
-    @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var tunnel: TunnelManager
     @EnvironmentObject private var store: ConfigurationStore
+    @EnvironmentObject private var routing: RoutingProfileStore
     @ObservedObject private var backgroundStore = BackgroundStore.shared
     @ObservedObject private var themeStore = ThemeStore.shared
     @ObservedObject private var paletteStore = PaletteStore.shared
     @ObservedObject private var modeStore = ProxyModeStore.shared
-    @State private var coreSwitchBlocked = false
-    @State private var pulse = false
+
+    @State private var groups: [SRGroup] = []
+    @State private var collapsed: Set<String> = []
+    @State private var latencies: [String: LatencyState] = [:]
+    @State private var testingAll = false
+    @State private var switching = false
+    @State private var refreshingGroups: Set<String> = []
     @State private var showSubscribe = false
-    @State private var showNodeDrawer = false
-    @State private var heroAppeared = false
-    @State private var metricsTick = 0
+    @State private var showConfigurations = false
+    @State private var showRouting = false
+    @State private var fileImporting = false
+    @State private var importErrorMessage: String?
+    @State private var infoNode: SRNode?
+    @State private var infoGroup: SRGroup?
+
+    private var allNodes: [SRNode] { groups.flatMap(\.nodes) }
+
+    private var currentNode: SRNode? {
+        guard let active = store.active else { return nil }
+        let nodes = allNodes.filter { $0.configID == active.id }
+        guard !nodes.isEmpty else { return nil }
+        let tag = XrayNodeSelection.selectedTag(for: active.id)
+        return nodes.first(where: { $0.tag == tag }) ?? nodes.first
+    }
+
+    private var configSignature: String {
+        store.configurations
+            .map { "\($0.id.uuidString)|\($0.name)|\($0.type)|\($0.sourceURL ?? "")|\($0.updatedAt.timeIntervalSince1970)|\($0.content.count)" }
+            .joined(separator: ";")
+    }
 
     var body: some View {
         NavigationView {
             ZStack {
-                if let bg = backgroundStore.image {
-                    Image(uiImage: bg)
-                        .resizable()
-                        .scaledToFill()
-                        .ignoresSafeArea()
-                    Rectangle().fill(.ultraThinMaterial).opacity(themeStore.glassOpacity).ignoresSafeArea()
-                } else {
-                    Brand.Color.void.ignoresSafeArea()
-                    ambientBackground
-                }
-
-                ScrollView {
-                    VStack(spacing: 0) {
-                        brandHero
-                            .padding(.top, 22)
-                            .padding(.bottom, 12)
-                            .opacity(heroAppeared ? 1 : 0)
-                            .offset(y: heroAppeared ? 0 : 12)
-
-                        VStack(spacing: 12) {
-                            statusLine
-                            if store.active == nil {
-                                emptyConfigCTA
-                            } else {
-                                connectControl
+                background
+                VStack(spacing: 0) {
+                    header
+                    ScrollView {
+                        VStack(spacing: 16) {
+                            topCard
+                            ForEach(groups) { group in
+                                groupCard(group)
                             }
-                            dashboardSection
-                            secondaryStrip
+                            if allNodes.isEmpty {
+                                emptyGuide
+                            }
                         }
-                        .padding(.horizontal, 2)
-                        .padding(.bottom, 20)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
+                        .padding(.bottom, 28)
                     }
-                    .padding(.horizontal, 24)
                 }
             }
             .navigationBarHidden(true)
-            .alert("隧道正在运行", isPresented: $coreSwitchBlocked) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text("切换内核前请先断开连接。")
-            }
-            .alert(
-                "连接失败",
-                isPresented: errorAlertBinding,
-                presenting: tunnel.lastError
-            ) { _ in
+            .alert("连接失败", isPresented: errorAlertBinding, presenting: tunnel.lastError) { _ in
                 Button("好", role: .cancel) { tunnel.clearLastError() }
             } message: { message in
                 Text(message)
             }
-            .sheet(isPresented: $showSubscribe) {
-                SubscribeSheet()
+            .alert("导入失败", isPresented: importErrorBinding, presenting: importErrorMessage) { _ in
+                Button("好", role: .cancel) { importErrorMessage = nil }
+            } message: { message in
+                Text(message)
+            }
+            .sheet(isPresented: $showSubscribe) { SubscribeSheet() }
+            .sheet(isPresented: $showConfigurations) {
+                NavigationView { ConfigurationsView() }
+                    .navigationViewStyle(.stack)
+            }
+            .sheet(isPresented: $showRouting) { routingSheet }
+            .sheet(item: $infoNode) { node in nodeInfoSheet(node) }
+            .sheet(item: $infoGroup) { group in groupInfoSheet(group) }
+            .fileImporter(
+                isPresented: $fileImporting,
+                allowedContentTypes: [.json, .yaml, .text, .data, .item],
+                allowsMultipleSelection: false
+            ) { result in
+                handleFileImport(result)
             }
             .onAppear {
-                withAnimation(.easeOut(duration: 0.55)) { heroAppeared = true }
-                withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) {
-                    pulse = true
-                }
-                if tunnel.status == .connected {
-                    tunnel.refreshCoreStatus(retries: 2)
-                    tunnel.refreshTraffic()
-                }
+                collapsed = Set(UserDefaults.standard.stringArray(forKey: "decoder.home.collapsedGroups") ?? [])
+                rebuildGroups()
             }
-            .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-                guard tunnel.status == .connected else { return }
-                metricsTick &+= 1
-                if metricsTick % 2 == 0 {
-                    tunnel.refreshTraffic()
-                }
-                if metricsTick % 10 == 0 {
-                    tunnel.refreshCoreStatus(retries: 1)
-                }
-            }
-            .onChange(of: tunnel.status) { newStatus in
-                if newStatus == .connected {
-                    tunnel.refreshTraffic()
-                }
-            }
+            .onChange(of: configSignature) { _ in rebuildGroups() }
         }
         .navigationViewStyle(.stack)
-        .overlay {
-            if showNodeDrawer { nodeDrawer }
-        }
     }
 
-    // MARK: - Sections
+    // MARK: Background / header
 
-    private var dashboardSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                BrandGlyph(symbol: "chart.bar.xaxis", size: 28)
-                Text("仪表盘")
-                    .font(Brand.Font.callout(14))
-                    .foregroundStyle(Brand.Color.primaryText)
-                Spacer()
-                Text(tunnel.status == .connected ? "已连接" : "未连接")
-                    .font(Brand.Font.mono(11, weight: .semibold))
-                    .foregroundStyle(Brand.Color.secondaryText)
-            }
-            sessionMetrics
-        }
-        .padding(.top, 4)
-    }
-
-    private var sessionMetrics: some View {
-        HStack(spacing: 16) {
-            metricCell(
-                title: "本次连接",
-                value: sessionDurationText
-            )
-            metricCell(
-                title: "↓ 下载",
-                value: speedText(tunnel.tunnelTraffic.downSpeed, total: tunnel.tunnelTraffic.down, available: tunnel.tunnelTraffic.available)
-            )
-            metricCell(
-                title: "↑ 上传",
-                value: speedText(tunnel.tunnelTraffic.upSpeed, total: tunnel.tunnelTraffic.up, available: tunnel.tunnelTraffic.available)
-            )
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .brandPanel(cornerRadius: 18)
-        .onAppear { tunnel.refreshTraffic() }
-    }
-
-    private func metricCell(title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(Brand.Font.mono(10))
-                .foregroundStyle(Brand.Color.secondaryText)
-            Text(value)
-                .font(Brand.Font.mono(12, weight: .semibold))
-                .foregroundStyle(Brand.Color.primaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var sessionDurationText: String {
-        let seconds: Int
-        if let connectedAt = tunnel.connectedAt {
-            seconds = max(0, Int(Date().timeIntervalSince(connectedAt)))
-        } else if let s = tunnel.tunnelDiagnostics.sessionSeconds {
-            seconds = s
-        } else {
-            return "—"
-        }
-        _ = metricsTick // refresh label each tick
-        let h = seconds / 3600
-        let m = (seconds % 3600) / 60
-        let s = seconds % 60
-        if h > 0 { return String(format: "%d:%02d:%02d", h, m, s) }
-        return String(format: "%02d:%02d", m, s)
-    }
-
-    private func trafficText(_ bytes: Int64, available: Bool) -> String {
-        guard available else { return "—" }
-        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .binary)
-    }
-
-    private func speedText(_ speed: Int64, total: Int64, available: Bool) -> String {
-        guard available else { return "—" }
-        let s = ByteCountFormatter.string(fromByteCount: speed, countStyle: .binary)
-        let t = ByteCountFormatter.string(fromByteCount: total, countStyle: .binary)
-        return "\(s)/s · \(t)"
-    }
-
-    private var ambientBackground: some View {
+    private var background: some View {
         ZStack {
-            RadialGradient(
-                colors: [
-                    Brand.Color.neon.opacity(tunnel.status == .connected ? 0.16 : 0.06),
-                    .clear,
-                ],
-                center: .center,
-                startRadius: 20,
-                endRadius: 360
-            )
-            .scaleEffect(pulse ? 1.06 : 0.94)
-            .blur(radius: 10)
-            .animation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true), value: pulse)
-
-            LinearGradient(
-                colors: [
-                    Brand.Color.void,
-                    Brand.Color.surface.opacity(0.28),
-                    Brand.Color.void,
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .opacity(0.85)
+            if let bg = backgroundStore.image {
+                Image(uiImage: bg)
+                    .resizable()
+                    .scaledToFill()
+                    .ignoresSafeArea()
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .opacity(themeStore.glassOpacity)
+                    .ignoresSafeArea()
+            } else {
+                Brand.Color.void.ignoresSafeArea()
+            }
         }
-        .allowsHitTesting(false)
     }
 
-    private var brandHero: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("代理")
-                .font(.system(size: 34, weight: .bold, design: .rounded))
-                .foregroundStyle(Brand.Color.primaryText)
-            Text(Brand.displayName)
-                .font(Brand.Font.callout(15))
-                .foregroundStyle(Brand.Color.secondaryText)
-            Text(Brand.tagline)
-                .font(Brand.Font.mono(11))
-                .foregroundStyle(Brand.Color.secondaryText)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var statusLine: some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(statusColor)
-                .frame(width: 8, height: 8)
-                .neonGlow(radius: 5, opacity: tunnel.status == .connected ? 0.8 : 0.15)
-
-            Text(statusText)
-                .font(Brand.Font.mono(12, weight: .semibold))
-                .tracking(1.4)
-                .foregroundStyle(Brand.Color.secondaryText)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(Capsule().fill(Brand.Color.surface.opacity(0.72)))
-        .overlay(Capsule().stroke(Brand.Color.hairline.opacity(0.65), lineWidth: 1))
-    }
-
-    private var emptyConfigCTA: some View {
-        VStack(spacing: 14) {
-            Text("还没有配置")
-                .font(Brand.Font.display(18))
-                .foregroundStyle(Brand.Color.primaryText)
-
-            Text("导入订阅链接后就能连接。")
-                .font(Brand.Font.body(14))
-                .foregroundStyle(Brand.Color.secondaryText)
-                .multilineTextAlignment(.center)
-
+    private var header: some View {
+        // 正常安全区内排版：标题与按钮和状态栏/灵动岛留出空隙，
+        // 滚动内容在 header 下方，不顶状态栏。
+        HStack(spacing: 12) {
             Button {
-                showSubscribe = true
+                fileImporting = true
             } label: {
-                Text("添加订阅")
-                    .font(Brand.Font.display(16))
-                    .foregroundStyle(Brand.Color.void)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(
-                        LinearGradient(
-                            colors: [Brand.Color.neon, Brand.Color.neonDim],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    )
-                    .neonGlow(radius: 14, opacity: 0.4)
+                Image(systemName: "square.and.arrow.down")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Brand.Color.primaryText)
+                    .frame(width: 44, height: 44)
+                    .glassCircle()
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("导入文件")
 
-            NavigationLink {
-                ConfigurationsView()
+            Spacer()
+
+            Text("代理")
+                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .foregroundStyle(Brand.Color.primaryText)
+
+            Spacer()
+
+            Menu {
+                Button { showSubscribe = true } label: {
+                    Label("添加订阅", systemImage: "link")
+                }
+                Button { fileImporting = true } label: {
+                    Label("导入文件", systemImage: "doc")
+                }
+                Button { showConfigurations = true } label: {
+                    Label("配置管理", systemImage: "folder")
+                }
             } label: {
-                Text("查看配置")
-                    .font(Brand.Font.callout(14))
+                Image(systemName: "plus")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(Brand.Color.primaryText)
+                    .frame(width: 44, height: 44)
+                    .glassCircle()
+            }
+            .accessibilityLabel("添加")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 10)
+    }
+
+    // MARK: Top card (current node / routing / latency test)
+
+    private var topCard: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Brand.Color.neon)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(currentNode.map { displayName(of: $0) } ?? store.active?.name ?? "未选择节点")
+                        .font(Brand.Font.callout(16))
+                        .foregroundStyle(Brand.Color.primaryText)
+                        .lineLimit(1)
+                    Text(statusText)
+                        .font(Brand.Font.mono(11))
+                        .foregroundStyle(Brand.Color.secondaryText)
+                }
+                Spacer(minLength: 8)
+                if tunnel.status.isTransitioning || switching {
+                    ProgressView().tint(Brand.Color.neon)
+                }
+                Toggle("", isOn: connectionBinding)
+                    .labelsHidden()
+                    .tint(Brand.Color.neon)
+                    .disabled(!tunnel.isReady || store.active == nil || switching)
             }
-        }
-        .padding(20)
-        .brandPanel(cornerRadius: 18)
-    }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
 
-    private var connectControl: some View {
-        Button {
-            guard let active = store.active else { return }
-            Task { @MainActor in
-                await tunnel.setEnabled(!tunnel.status.isActive, configuration: active)
-            }
-        } label: {
-            Text(connectTitle)
-                .font(Brand.Font.display(17))
-                .tracking(0.6)
-                .foregroundStyle(Brand.Color.void)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 15)
-                .background(
-                    LinearGradient(
-                        colors: [Brand.Color.neon, Brand.Color.neonDim],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-                )
-                .neonGlow(radius: 14, opacity: isToggleDisabled ? 0.12 : 0.42)
-        }
-        .buttonStyle(.plain)
-        .disabled(isToggleDisabled)
-        .opacity(isToggleDisabled ? 0.45 : 1)
-        .accessibilityLabel(connectTitle)
-    }
+            rowDivider
 
-    private var secondaryStrip: some View {
-        VStack(spacing: 12) {
-            NavigationLink {
-                ConfigurationsView()
-            } label: {
-                HStack(spacing: 14) {
-                    BrandGlyph(symbol: "doc.text", size: 42)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("当前配置")
-                            .font(Brand.Font.mono(11))
-                            .foregroundStyle(Brand.Color.secondaryText)
-                        Text(store.active?.name ?? "无")
-                            .font(Brand.Font.body(16))
-                            .foregroundStyle(Brand.Color.primaryText)
-                            .lineLimit(1)
-                    }
+            Button { showRouting = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.triangle.branch")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Brand.Color.neon)
+                        .frame(width: 28)
+                    Text("全局路由")
+                        .font(Brand.Font.callout(16))
+                        .foregroundStyle(Brand.Color.primaryText)
                     Spacer()
+                    Text(modeStore.mode.label)
+                        .font(Brand.Font.callout(14))
+                        .foregroundStyle(Brand.Color.secondaryText)
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Brand.Color.secondaryText)
                 }
-                .padding(16)
-                .brandPanel(cornerRadius: 20)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            if let active = store.active {
-                let nodes = XrayNodeCatalog.nodes(from: active.content)
-                if nodes.count > 1 {
-                    Button { showNodeDrawer = true } label: {
-                        HStack(spacing: 12) {
-                            BrandGlyph(symbol: "point.3.connected.trianglepath.dotted", size: 36)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("当前节点").font(Brand.Font.mono(11)).foregroundStyle(Brand.Color.secondaryText)
-                                Text(nodes.first(where: { $0.tag == (XrayNodeSelection.selectedTag(for: active.id) ?? nodes[0].tag) })?.displayName ?? nodes[0].displayName)
-                                    .font(Brand.Font.callout(15)).foregroundStyle(Brand.Color.primaryText).lineLimit(1)
-                            }
-                            Spacer()
-                            Text("切换").font(Brand.Font.callout(13)).foregroundStyle(Brand.Color.neon)
-                            Image(systemName: "chevron.right").foregroundStyle(Brand.Color.secondaryText)
+            rowDivider
+
+            Button { testAllNodes() } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "speedometer")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Brand.Color.neon)
+                        .frame(width: 28)
+                    Text("连通性测试")
+                        .font(Brand.Font.callout(16))
+                        .foregroundStyle(Brand.Color.primaryText)
+                    Spacer()
+                    if testingAll {
+                        ProgressView().tint(Brand.Color.neon)
+                    } else if let summary = latencySummary {
+                        Text(summary)
+                            .font(Brand.Font.mono(12, weight: .semibold))
+                            .foregroundStyle(Brand.Color.secondaryText)
+                    }
+                    Text("T")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundStyle(Brand.Color.primaryText)
+                        .frame(width: 28, height: 28)
+                        .overlay(Circle().stroke(Brand.Color.hairline, lineWidth: 1.2))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(testingAll || allNodes.isEmpty)
+        }
+        .brandPanel(cornerRadius: 24)
+    }
+
+    private var rowDivider: some View {
+        Divider()
+            .background(Brand.Color.hairline.opacity(0.5))
+            .padding(.leading, 56)
+            .padding(.trailing, 16)
+    }
+
+    private var latencySummary: String? {
+        let done = latencies.values.filter { $0 != .testing }
+        guard !done.isEmpty else { return nil }
+        let ok = done.filter { if case .ms = $0 { return true }; return false }.count
+        return "\(ok)/\(done.count) 通"
+    }
+
+    private var connectionBinding: Binding<Bool> {
+        Binding(
+            get: { tunnel.status.isActive },
+            set: { on in
+                guard let active = store.active else {
+                    if on { showSubscribe = true }
+                    return
+                }
+                Task { @MainActor in
+                    await tunnel.setEnabled(on, configuration: active)
+                }
+            }
+        )
+    }
+
+    private var statusText: String {
+        if !tunnel.isReady { return "加载中" }
+        switch tunnel.status {
+        case .connected: return "已连接"
+        case .connecting: return "连接中…"
+        case .disconnecting: return "断开中…"
+        case .reasserting: return "重连中…"
+        case .disconnected: return "未连接"
+        case .invalid: return "未配置"
+        @unknown default: return "未知"
+        }
+    }
+
+    // MARK: Groups
+
+    private func groupCard(_ group: SRGroup) -> some View {
+        let isCollapsed = collapsed.contains(group.id)
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button {
+                    toggleCollapsed(group.id)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Brand.Color.secondaryText)
+                            .frame(width: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(group.title)
+                                .font(Brand.Font.callout(17))
+                                .foregroundStyle(Brand.Color.primaryText)
+                                .lineLimit(1)
+                            Text(groupSubtitle(group))
+                                .font(Brand.Font.mono(10))
+                                .foregroundStyle(Brand.Color.secondaryText)
+                                .lineLimit(1)
                         }
-                        .padding(15)
-                        .brandPanel(cornerRadius: 20)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 8)
+
+                if !group.isLocal, let configID = group.configID {
+                    if refreshingGroups.contains(group.id) {
+                        ProgressView().tint(Brand.Color.neon).frame(width: 36, height: 36)
+                    } else {
+                        Button { refreshGroup(group, configID: configID) } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Brand.Color.primaryText)
+                                .frame(width: 36, height: 36)
+                                .glassCircle()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("刷新订阅")
+                    }
+                }
+                Button { infoGroup = group } label: {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 19))
+                        .foregroundStyle(Brand.Color.secondaryText)
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("分组信息")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+
+            if !isCollapsed {
+                if group.nodes.isEmpty {
+                    Divider().background(Brand.Color.hairline.opacity(0.5))
+                        .padding(.leading, 44).padding(.trailing, 16)
+                    HStack(spacing: 10) {
+                        Text(group.isLocal ? "暂无本地节点" : "暂无节点，点刷新更新订阅")
+                            .font(Brand.Font.callout(14))
+                            .foregroundStyle(Brand.Color.secondaryText)
+                        Spacer()
+                        if group.isLocal {
+                            Button("添加订阅") { showSubscribe = true }
+                                .font(Brand.Font.callout(14))
+                                .foregroundStyle(Brand.Color.neon)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 13)
+                } else {
+                    ForEach(group.nodes) { node in
+                        Divider().background(Brand.Color.hairline.opacity(0.5))
+                            .padding(.leading, 44).padding(.trailing, 16)
+                        nodeRow(node)
+                    }
+                }
+            }
+        }
+        .brandPanel(cornerRadius: 24)
+        .animation(.easeInOut(duration: 0.22), value: isCollapsed)
+    }
+
+    private func groupSubtitle(_ group: SRGroup) -> String {
+        var parts: [String] = []
+        if let core = group.core { parts.append(core.displayName) }
+        parts.append("\(group.nodes.count) 个节点")
+        if let host = group.sourceHost { parts.append(host) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func nodeRow(_ node: SRNode) -> some View {
+        let selected = currentNode?.id == node.id
+        return HStack(spacing: 10) {
+            Circle()
+                .fill(selected ? Brand.Color.neon : Color.clear)
+                .frame(width: 8, height: 8)
+            flagView(for: node)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(displayName(of: node))
+                    .font(Brand.Font.callout(15))
+                    .foregroundStyle(Brand.Color.primaryText)
+                    .lineLimit(1)
+                Text(node.subtitle)
+                    .font(Brand.Font.mono(10))
+                    .foregroundStyle(Brand.Color.secondaryText)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            latencyView(node)
+            Button { infoNode = node } label: {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Brand.Color.secondaryText)
+                    .frame(width: 34, height: 40)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("节点信息")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(
+            selected ? Brand.Color.neon.opacity(0.13) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .padding(.horizontal, 6)
+        .contentShape(Rectangle())
+        .onTapGesture { select(node) }
+    }
+
+    @ViewBuilder
+    private func latencyView(_ node: SRNode) -> some View {
+        switch latencies[node.id] {
+        case .testing:
+            ProgressView().tint(Brand.Color.neon).frame(width: 44)
+        case .ms(let value):
+            Text("\(value)ms")
+                .font(Brand.Font.mono(12, weight: .semibold))
+                .foregroundStyle(value < 150 ? Color.green : (value < 400 ? Color.orange : Brand.Color.danger))
+                .frame(minWidth: 44, alignment: .trailing)
+        case .timeout:
+            Text("超时")
+                .font(Brand.Font.callout(12))
+                .foregroundStyle(Brand.Color.danger)
+                .frame(minWidth: 44, alignment: .trailing)
+        case nil:
+            Text("—")
+                .font(Brand.Font.mono(12))
+                .foregroundStyle(Brand.Color.secondaryText)
+                .frame(minWidth: 44, alignment: .trailing)
+        }
+    }
+
+    private func flagView(for node: SRNode) -> some View {
+        ZStack {
+            Circle().fill(.ultraThinMaterial)
+            Circle().strokeBorder(.white.opacity(0.55), lineWidth: 0.8)
+            if let flag = flagEmoji(for: node.name) {
+                Text(flag).font(.system(size: 19))
+            } else {
+                Image(systemName: "globe")
+                    .font(.system(size: 16))
+                    .foregroundStyle(Brand.Color.secondaryText)
+            }
+        }
+        .frame(width: 36, height: 36)
+    }
+
+    private var emptyGuide: some View {
+        VStack(spacing: 12) {
+            Text("还没有节点")
+                .font(Brand.Font.callout(16))
+                .foregroundStyle(Brand.Color.primaryText)
+            Text("导入订阅链接后，节点会按分组显示在这里。")
+                .font(Brand.Font.body(14))
+                .foregroundStyle(Brand.Color.secondaryText)
+                .multilineTextAlignment(.center)
+            Button { showSubscribe = true } label: {
+                Text("添加订阅")
+                    .font(Brand.Font.callout(15))
+                    .foregroundStyle(Brand.Color.primaryText)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 11)
+                    .glassCapsule()
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .brandPanel(cornerRadius: 24)
+    }
+
+    // MARK: Sheets
+
+    private var routingSheet: some View {
+        NavigationView {
+            VStack(spacing: 10) {
+                ForEach(ProxyMode.allCases) { mode in
+                    Button {
+                        showRouting = false
+                        applyMode(mode)
+                    } label: {
+                        HStack {
+                            Text(mode.label)
+                                .font(Brand.Font.callout(16))
+                                .foregroundStyle(Brand.Color.primaryText)
+                            Spacer()
+                            if modeStore.mode == mode {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(Brand.Color.neon)
+                            }
+                        }
+                        .padding(16)
+                        .brandPanel(cornerRadius: 18)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
+                Text("规则走分流，全局全部走节点，直连全部直连。已连接时切换会自动重连生效。")
+                    .font(Brand.Font.body(13))
+                    .foregroundStyle(Brand.Color.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 6)
+                Spacer()
             }
-
-            HStack(spacing: 8) {
-                ForEach(CoreType.allCases) { core in
-                    coreChip(core)
+            .padding(20)
+            .background(Brand.Color.void.ignoresSafeArea())
+            .navigationTitle("全局路由")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { showRouting = false }
                 }
             }
+        }
+        .navigationViewStyle(.stack)
+        .presentationDetentsIfAvailable()
+    }
 
-            Picker("代理模式", selection: $modeStore.mode) {
-                ForEach(ProxyMode.allCases) { m in
-                    Text(m.label).tag(m)
+    private func nodeInfoSheet(_ node: SRNode) -> some View {
+        NavigationView {
+            VStack(alignment: .leading, spacing: 0) {
+                infoRow("节点", displayName(of: node))
+                infoRow("协议", node.subtitle)
+                infoRow("地址", node.address ?? "—")
+                infoRow("端口", node.port.map(String.init) ?? "—")
+                infoRow("所属配置", node.configName)
+                infoRow("内核", node.core.displayName)
+                infoRow("延迟", latencyText(node))
+                Button {
+                    infoNode = nil
+                    select(node)
+                } label: {
+                    Text(currentNode?.id == node.id ? "当前节点" : "设为当前节点")
+                        .font(Brand.Font.callout(15))
+                        .foregroundStyle(Brand.Color.primaryText)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .glassCapsule()
+                }
+                .buttonStyle(.plain)
+                .disabled(currentNode?.id == node.id)
+                .padding(.top, 18)
+                Spacer()
+            }
+            .padding(20)
+            .background(Brand.Color.void.ignoresSafeArea())
+            .navigationTitle("节点信息")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { infoNode = nil }
                 }
             }
-            .pickerStyle(.segmented)
+        }
+        .navigationViewStyle(.stack)
+        .presentationDetentsIfAvailable()
+    }
 
+    private func groupInfoSheet(_ group: SRGroup) -> some View {
+        NavigationView {
+            VStack(alignment: .leading, spacing: 0) {
+                infoRow("分组", group.title)
+                infoRow("类型", group.isLocal ? "本地节点" : "订阅")
+                if let core = group.core { infoRow("内核", core.displayName) }
+                infoRow("节点数", "\(group.nodes.count)")
+                if let host = group.sourceHost { infoRow("订阅来源", host) }
+                if !group.isLocal, let configID = group.configID {
+                    Button {
+                        infoGroup = nil
+                        refreshGroup(group, configID: configID)
+                    } label: {
+                        Text("刷新订阅")
+                            .font(Brand.Font.callout(15))
+                            .foregroundStyle(Brand.Color.primaryText)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .glassCapsule()
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 18)
+                }
+                Button {
+                    infoGroup = nil
+                    showConfigurations = true
+                } label: {
+                    Text("配置管理")
+                        .font(Brand.Font.callout(15))
+                        .foregroundStyle(Brand.Color.neon)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.plain)
+                Spacer()
+            }
+            .padding(20)
+            .background(Brand.Color.void.ignoresSafeArea())
+            .navigationTitle("分组信息")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { infoGroup = nil }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .presentationDetentsIfAvailable()
+    }
+
+    private func infoRow(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            Text(title)
+                .font(Brand.Font.callout(14))
+                .foregroundStyle(Brand.Color.secondaryText)
+                .frame(width: 76, alignment: .leading)
+            Text(value)
+                .font(Brand.Font.callout(14))
+                .foregroundStyle(Brand.Color.primaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 10)
+    }
+
+    private func latencyText(_ node: SRNode) -> String {
+        switch latencies[node.id] {
+        case .ms(let v): return "\(v)ms"
+        case .timeout: return "超时"
+        case .testing: return "测试中…"
+        case nil: return "未测试"
         }
     }
 
-    private var nodeDrawer: some View {
-        ZStack {
-            Color.black.opacity(0.28).ignoresSafeArea().onTapGesture { showNodeDrawer = false }
-            if let active = store.active {
-                let nodes = XrayNodeCatalog.nodes(from: active.content)
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("选择节点").font(Brand.Font.display(21)).foregroundStyle(Brand.Color.primaryText)
-                            Text("\(nodes.count) 个可用节点").font(Brand.Font.mono(11)).foregroundStyle(Brand.Color.secondaryText)
-                        }
-                        Spacer()
-                        Button { showNodeDrawer = false } label: {
-                            Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(Brand.Color.secondaryText).padding(10)
-                                .background(.ultraThinMaterial, in: Circle())
-                        }
-                    }
-                    ScrollView {
-                        VStack(spacing: 8) {
-                            ForEach(nodes) { node in
-                                let selected = XrayNodeSelection.selectedTag(for: active.id) == node.tag ||
-                                    (XrayNodeSelection.selectedTag(for: active.id) == nil && node.id == nodes.first?.id)
-                                Button {
-                                    XrayNodeSelection.setSelectedTag(node.tag, for: active.id)
-                                    showNodeDrawer = false
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                            .foregroundStyle(selected ? Brand.Color.neon : Brand.Color.secondaryText)
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text(node.displayName).font(Brand.Font.callout(15)).foregroundStyle(Brand.Color.primaryText).lineLimit(1)
-                                            Text([node.proto?.uppercased(), node.address].compactMap { $0 }.joined(separator: " · "))
-                                                .font(Brand.Font.mono(10)).foregroundStyle(Brand.Color.secondaryText).lineLimit(1)
-                                        }
-                                        Spacer(minLength: 0)
-                                    }
-                                    .padding(12)
-                                    .background(selected ? Brand.Color.neon.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-                .padding(20)
-                .frame(maxWidth: 420)
-                .frame(maxHeight: 520)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).stroke(.white.opacity(0.55), lineWidth: 1))
-                .shadow(color: .black.opacity(0.18), radius: 30, y: 16)
-                .padding(24)
-                .transition(.scale.combined(with: .opacity))
-            }
-        }
-        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: showNodeDrawer)
+    // MARK: Actions
+
+    private func toggleCollapsed(_ id: String) {
+        if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
+        UserDefaults.standard.set(Array(collapsed), forKey: "decoder.home.collapsedGroups")
     }
 
+    private func select(_ node: SRNode) {
+        guard !switching, currentNode?.id != node.id else { return }
+        guard let config = store.configurations.first(where: { $0.id == node.configID }) else { return }
+        let wasActive = tunnel.status.isActive
+        Task { @MainActor in
+            switching = true
+            defer { switching = false }
+            if wasActive {
+                await tunnel.setEnabled(false, configuration: store.active)
+                await tunnel.waitForTerminalStatus()
+            }
+            store.selectedCore = node.core
+            store.setActive(config)
+            XrayNodeSelection.setSelectedTag(node.tag, for: node.configID)
+            if wasActive {
+                await tunnel.setEnabled(true, configuration: config)
+            }
+        }
+    }
 
+    private func applyMode(_ mode: ProxyMode) {
+        guard modeStore.mode != mode else { return }
+        modeStore.mode = mode
+        guard tunnel.status.isActive, let active = store.active else { return }
+        Task { @MainActor in
+            switching = true
+            defer { switching = false }
+            await tunnel.setEnabled(false, configuration: active)
+            await tunnel.waitForTerminalStatus()
+            await tunnel.setEnabled(true, configuration: active)
+        }
+    }
 
-    private func coreChip(_ core: CoreType) -> some View {
-        let selected = store.selectedCore == core
-        return Button {
-            if tunnel.status.isActive {
-                coreSwitchBlocked = true
+    private func testAllNodes() {
+        let targets = allNodes.filter { $0.address != nil && $0.port != nil }
+        guard !targets.isEmpty, !testingAll else { return }
+        testingAll = true
+        for node in targets { latencies[node.id] = .testing }
+        Task { @MainActor in
+            defer { testingAll = false }
+            let chunkSize = 12
+            var index = 0
+            while index < targets.count {
+                let chunk = Array(targets[index..<min(index + chunkSize, targets.count)])
+                await withTaskGroup(of: (String, Int?).self) { group in
+                    for node in chunk {
+                        group.addTask {
+                            let ms = await Self.tcpLatency(host: node.address ?? "", port: node.port ?? 0)
+                            return (node.id, ms)
+                        }
+                    }
+                    for await (id, ms) in group {
+                        latencies[id] = ms.map(LatencyState.ms) ?? .timeout
+                    }
+                }
+                index += chunkSize
+            }
+        }
+    }
+
+    private static func tcpLatency(host: String, port: Int) async -> Int? {
+        guard !host.isEmpty, port > 0, port <= 65535,
+              let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) else { return nil }
+        let start = Date()
+        return await withCheckedContinuation { continuation in
+            let box = ResumeBox(continuation)
+            let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
+            let queue = DispatchQueue(label: "decoder.latency", qos: .userInitiated)
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    let ms = max(1, Int(Date().timeIntervalSince(start) * 1000))
+                    connection.cancel()
+                    box.resume(ms)
+                case .failed, .waiting:
+                    connection.cancel()
+                    box.resume(nil)
+                default:
+                    break
+                }
+            }
+            connection.start(queue: queue)
+            queue.asyncAfter(deadline: .now() + 3) {
+                connection.cancel()
+                box.resume(nil)
+            }
+        }
+    }
+
+    private func refreshGroup(_ group: SRGroup, configID: UUID) {
+        guard let config = store.configurations.first(where: { $0.id == configID }),
+              let raw = config.sourceURL,
+              !refreshingGroups.contains(group.id) else { return }
+        refreshingGroups.insert(group.id)
+        Task { @MainActor in
+            defer { refreshingGroups.remove(group.id) }
+            do {
+                let url = try SubscriptionURLResolver.resolve(raw)
+                let result = try await SubscriptionImporter.fetch(from: url)
+                store.update(config, content: applyRoutingIfNeeded(content: result.content, core: config.coreType))
+                syncAdditionalProfiles(from: result, base: config, resolvedURL: url.absoluteString)
+                rebuildGroups()
+            } catch {
+                importErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func syncAdditionalProfiles(from result: SubscriptionImporter.Result, base: Configuration, resolvedURL: String) {
+        guard !result.additionalConfigs.isEmpty else { return }
+        for extra in result.additionalConfigs {
+            let content = applyRoutingIfNeeded(content: extra.content, core: base.coreType)
+            if let existing = store.configurations.first(where: {
+                $0.sourceURL == resolvedURL && $0.name == extra.name && $0.coreType == base.coreType
+            }) {
+                store.update(existing, content: content)
             } else {
-                store.selectedCore = core
+                store.create(name: extra.name, type: base.coreType, content: content, sourceURL: resolvedURL)
             }
-        } label: {
-            Text(core.displayName)
-                .font(Brand.Font.mono(11, weight: .semibold))
-                .foregroundStyle(selected ? Brand.Color.void : Brand.Color.secondaryText)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity)
-                .background(
-                    selected ? Brand.Color.neon : Brand.Color.surface,
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(selected ? Brand.Color.neon : Brand.Color.hairline, lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - State
-
-    private var connectTitle: String {
-        switch tunnel.status {
-        case .connected, .connecting, .reasserting: return "断开"
-        case .disconnecting: return "断开中…"
-        default: return "连接"
         }
     }
 
-    private var statusColor: Color {
-        switch tunnel.status {
-        case .connected: return Brand.Color.neon
-        case .connecting, .reasserting: return Brand.Color.neon.opacity(0.55)
-        case .disconnecting: return .orange
-        default: return Brand.Color.secondaryText
+    private func applyRoutingIfNeeded(content: String, core: CoreType) -> String {
+        guard core == .xray, routing.routingEnabled, let profile = routing.activeProfile else {
+            return content
+        }
+        return (try? HappRoutingApplier.apply(profile: profile, toXrayJSON: content)) ?? content
+    }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) {
+        let core = store.selectedCore
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let content = try String(contentsOf: url, encoding: .utf8)
+                let name = url.deletingPathExtension().lastPathComponent
+                store.create(name: name.isEmpty ? "导入配置" : name, type: core, content: content)
+                rebuildGroups()
+            } catch {
+                importErrorMessage = "读取失败：\(error.localizedDescription)"
+            }
+        case .failure(let err):
+            importErrorMessage = err.localizedDescription
         }
     }
 
@@ -506,22 +871,300 @@ struct HomeView: View {
         )
     }
 
-    private var statusText: String {
-        if !tunnel.isReady { return "加载中" }
-        switch tunnel.status {
-        case .connected:
-            return "已连接"
-        case .connecting: return "连接中…"
-        case .disconnecting: return "断开中…"
-        case .reasserting: return "重连中…"
-        case .disconnected: return "未连接"
-        case .invalid: return "未配置"
-        @unknown default: return "未知"
+    private var importErrorBinding: Binding<Bool> {
+        Binding(
+            get: { importErrorMessage != nil },
+            set: { if !$0 { importErrorMessage = nil } }
+        )
+    }
+
+    // MARK: Group building / parsing
+
+    private func rebuildGroups() {
+        var localNodes: [SRNode] = []
+        var subscriptionGroups: [SRGroup] = []
+        for config in store.configurations {
+            let nodes = Self.parseNodes(from: config)
+            if config.sourceURL != nil {
+                subscriptionGroups.append(SRGroup(
+                    id: config.id.uuidString,
+                    title: config.name,
+                    configID: config.id,
+                    core: config.coreType,
+                    isLocal: false,
+                    sourceHost: config.sourceURL.flatMap { URL(string: $0)?.host },
+                    nodes: nodes
+                ))
+            } else {
+                localNodes.append(contentsOf: nodes)
+            }
+        }
+        groups = [SRGroup(
+            id: "local",
+            title: "本地节点",
+            configID: nil,
+            core: nil,
+            isLocal: true,
+            sourceHost: nil,
+            nodes: localNodes
+        )] + subscriptionGroups
+    }
+
+    private static func parseNodes(from config: Configuration) -> [SRNode] {
+        if config.coreType == .mihomo {
+            return parseMihomoNodes(from: config)
+        }
+        guard let data = config.content.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let outbounds = root["outbounds"] as? [[String: Any]] else {
+            return []
+        }
+        let filtered: Set<String> = ["freedom", "blackhole", "direct", "block", "dns", "selector", "urltest"]
+        return outbounds.compactMap { item in
+            let proto = ((item["protocol"] as? String) ?? (item["type"] as? String) ?? "").lowercased()
+            let tag = (item["tag"] as? String) ?? (item["name"] as? String) ?? ""
+            guard !tag.isEmpty, !filtered.contains(proto) else { return nil }
+            let lowerTag = tag.lowercased()
+            if ["direct", "block", "dns-out", "dns_out", "proxy-select"].contains(lowerTag) { return nil }
+
+            let settings = item["settings"] as? [String: Any]
+            let vnext = (settings?["vnext"] as? [[String: Any]])?.first
+            let server = (settings?["servers"] as? [[String: Any]])?.first
+            let address = (vnext?["address"] as? String)
+                ?? (server?["address"] as? String)
+                ?? (item["server"] as? String)
+                ?? (item["address"] as? String)
+            let port = intValue(vnext?["port"])
+                ?? intValue(server?["port"])
+                ?? intValue(item["server_port"])
+                ?? intValue(item["port"])
+
+            let remark = (item["remark"] as? String)
+                ?? (item["remarks"] as? String)
+                ?? (item["name"] as? String)
+            let name = remark.flatMap { $0.isEmpty ? nil : $0 }
+                ?? (lowerTag == "proxy" ? config.name : tag)
+
+            let stream = item["streamSettings"] as? [String: Any]
+            let transport = (stream?["network"] as? String)
+                ?? ((item["transport"] as? [String: Any])?["type"] as? String)
+            let udpProtos: Set<String> = ["hysteria2", "hy2", "hysteria", "tuic", "wireguard"]
+            let udp = (item["udp"] as? Bool) ?? udpProtos.contains(proto)
+
+            return SRNode(
+                configID: config.id,
+                configName: config.name,
+                core: config.coreType,
+                tag: tag,
+                name: name,
+                proto: proto.isEmpty ? nil : proto,
+                transport: transport,
+                udp: udp,
+                address: address,
+                port: port
+            )
         }
     }
 
-    private var isToggleDisabled: Bool {
-        if !tunnel.isReady { return true }
-        return store.active == nil
+    private static func parseMihomoNodes(from config: Configuration) -> [SRNode] {
+        var nodes: [SRNode] = []
+        var inProxies = false
+        var current: [String: String] = [:]
+
+        func flush() {
+            guard let name = current["name"], !name.isEmpty else { current = [:]; return }
+            let proto = current["type"]?.lowercased()
+            nodes.append(SRNode(
+                configID: config.id,
+                configName: config.name,
+                core: config.coreType,
+                tag: name,
+                name: name,
+                proto: proto,
+                transport: current["network"],
+                udp: current["udp"] == "true" || ["hysteria2", "hy2", "tuic", "wireguard"].contains(proto ?? ""),
+                address: current["server"],
+                port: current["port"].flatMap(Int.init)
+            ))
+            current = [:]
+        }
+
+        for rawLine in config.content.components(separatedBy: .newlines) {
+            let line = rawLine.replacingOccurrences(of: "\r", with: "")
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("#") { continue }
+            if !line.hasPrefix(" "), !line.hasPrefix("\t"), trimmed.hasSuffix(":") || trimmed.contains(": ") {
+                if trimmed == "proxies:" {
+                    inProxies = true
+                    continue
+                } else if inProxies {
+                    flush()
+                    inProxies = false
+                }
+            }
+            guard inProxies else { continue }
+            if trimmed == "[]" { continue }
+            if trimmed.hasPrefix("- ") || trimmed == "-" {
+                flush()
+                let rest = String(trimmed.dropFirst(trimmed.hasPrefix("- ") ? 2 : 1))
+                    .trimmingCharacters(in: .whitespaces)
+                if rest.hasPrefix("{"), rest.hasSuffix("}") {
+                    for pair in rest.dropFirst().dropLast().split(separator: ",") {
+                        let kv = pair.split(separator: ":", maxSplits: 1)
+                        if kv.count == 2 {
+                            current[kv[0].trimmingCharacters(in: .whitespaces)] =
+                                unquote(kv[1].trimmingCharacters(in: .whitespaces))
+                        }
+                    }
+                    flush()
+                } else if !rest.isEmpty {
+                    addYAMLField(rest, into: &current)
+                }
+            } else if !trimmed.isEmpty {
+                addYAMLField(trimmed, into: &current)
+            }
+        }
+        if inProxies { flush() }
+        return nodes
+    }
+
+    private static func addYAMLField(_ text: String, into dict: inout [String: String]) {
+        let kv = text.split(separator: ":", maxSplits: 1)
+        guard kv.count == 2 else { return }
+        let key = kv[0].trimmingCharacters(in: .whitespaces)
+        guard ["name", "type", "server", "port", "udp", "network"].contains(key) else { return }
+        dict[key] = unquote(kv[1].trimmingCharacters(in: .whitespaces))
+    }
+
+    private static func unquote(_ value: String) -> String {
+        var v = value
+        if v.count >= 2,
+           (v.hasPrefix("\"") && v.hasSuffix("\"")) || (v.hasPrefix("'") && v.hasSuffix("'")) {
+            v = String(v.dropFirst().dropLast())
+        }
+        return v
+    }
+
+    private static func intValue(_ value: Any?) -> Int? {
+        if let i = value as? Int { return i }
+        if let n = value as? NSNumber { return n.intValue }
+        if let s = value as? String { return Int(s) }
+        return nil
+    }
+
+    // MARK: Flag / display name
+
+    private func displayName(of node: SRNode) -> String {
+        var name = node.name.trimmingCharacters(in: .whitespaces)
+        // 名字自带国旗时，行首圆圈已显示国旗，正文去掉重复旗帜。
+        let scalars = Array(name.unicodeScalars)
+        if scalars.count >= 2,
+           (0x1F1E6...0x1F1FF).contains(scalars[0].value),
+           (0x1F1E6...0x1F1FF).contains(scalars[1].value) {
+            name = String(String.UnicodeScalarView(scalars.dropFirst(2)))
+                .trimmingCharacters(in: .whitespaces)
+        }
+        return name.isEmpty ? node.name : name
+    }
+
+    private func flagEmoji(for name: String) -> String? {
+        let scalars = Array(name.unicodeScalars)
+        if scalars.count >= 2,
+           (0x1F1E6...0x1F1FF).contains(scalars[0].value),
+           (0x1F1E6...0x1F1FF).contains(scalars[1].value) {
+            return String(String.UnicodeScalarView(scalars.prefix(2)))
+        }
+        let table: [(String, String)] = [
+            ("日本", "JP"), ("香港", "HK"), ("台湾", "TW"), ("新加坡", "SG"),
+            ("韩国", "KR"), ("美国", "US"), ("英国", "GB"), ("法国", "FR"),
+            ("德国", "DE"), ("荷兰", "NL"), ("加拿大", "CA"), ("澳大利亚", "AU"),
+            ("菲律宾", "PH"), ("越南", "VN"), ("泰国", "TH"), ("马来西亚", "MY"),
+            ("印度尼西亚", "ID"), ("印尼", "ID"), ("印度", "IN"), ("俄罗斯", "RU"),
+            ("西班牙", "ES"), ("意大利", "IT"), ("波兰", "PL"), ("土耳其", "TR"),
+            ("巴西", "BR"), ("阿根廷", "AR"), ("墨西哥", "MX"), ("新西兰", "NZ"),
+            ("瑞士", "CH"), ("瑞典", "SE"), ("挪威", "NO"), ("芬兰", "FI"),
+            ("丹麦", "DK"), ("爱尔兰", "IE"), ("奥地利", "AT"), ("比利时", "BE"),
+            ("葡萄牙", "PT"), ("希腊", "GR"), ("捷克", "CZ"), ("匈牙利", "HU"),
+            ("罗马尼亚", "RO"), ("乌克兰", "UA"), ("以色列", "IL"), ("阿联酋", "AE"),
+            ("南非", "ZA"), ("智利", "CL"), ("哥伦比亚", "CO"), ("秘鲁", "PE"),
+            ("Japan", "JP"), ("Hong Kong", "HK"), ("Taiwan", "TW"), ("Singapore", "SG"),
+            ("Korea", "KR"), ("United States", "US"), ("United Kingdom", "GB"),
+            ("France", "FR"), ("Germany", "DE"), ("Netherlands", "NL"), ("Canada", "CA"),
+            ("Australia", "AU"), ("Philippines", "PH"), ("Vietnam", "VN"),
+        ]
+        for (keyword, code) in table where name.localizedCaseInsensitiveContains(keyword) {
+            return Self.flag(code)
+        }
+        return nil
+    }
+
+    private static func flag(_ code: String) -> String {
+        var result = ""
+        for scalar in code.uppercased().unicodeScalars {
+            if let regional = UnicodeScalar(0x1F1E6 + scalar.value - 65) {
+                result.unicodeScalars.append(regional)
+            }
+        }
+        return result
+    }
+}
+
+// MARK: - Helpers
+
+private final class ResumeBox {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Int?, Never>?
+
+    init(_ continuation: CheckedContinuation<Int?, Never>) {
+        self.continuation = continuation
+    }
+
+    func resume(_ value: Int?) {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume(returning: value)
+    }
+}
+
+private extension View {
+    /// 全透明液态玻璃圆按钮（iOS 26 用系统 glassEffect interactive，
+    /// 旧系统退回 ultraThinMaterial）。
+    @ViewBuilder
+    func glassCircle() -> some View {
+        if #available(iOS 26.0, *) {
+            self.background {
+                Color.clear.glassEffect(.clear.interactive(), in: Circle())
+            }
+        } else {
+            self.background {
+                Circle().fill(.ultraThinMaterial)
+                    .overlay(Circle().strokeBorder(.white.opacity(0.55), lineWidth: 0.8))
+            }
+        }
+    }
+
+    @ViewBuilder
+    func glassCapsule() -> some View {
+        if #available(iOS 26.0, *) {
+            self.background {
+                Color.clear.glassEffect(.clear.interactive(), in: Capsule())
+            }
+        } else {
+            self.background {
+                Capsule().fill(.ultraThinMaterial)
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.55), lineWidth: 0.8))
+            }
+        }
+    }
+
+    @ViewBuilder
+    func presentationDetentsIfAvailable() -> some View {
+        if #available(iOS 16.0, *) {
+            self.presentationDetents([.medium, .large])
+        } else {
+            self
+        }
     }
 }
