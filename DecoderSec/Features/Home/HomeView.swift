@@ -311,7 +311,7 @@ struct HomeView: View {
             Text(connectTitle)
                 .font(Brand.Font.display(17))
                 .tracking(0.6)
-                .foregroundStyle(Brand.Color.void)
+                .foregroundStyle(SwiftUI.Color.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 18)
                 .background(
@@ -373,7 +373,7 @@ struct HomeView: View {
                 }
             }
 
-            Picker("代理模式", selection: $modeStore.mode) {
+            Picker("代理模式", selection: modeBinding) {
                 ForEach(ProxyMode.allCases) { m in
                     Text(m.label).tag(m)
                 }
@@ -396,7 +396,7 @@ struct HomeView: View {
         } label: {
             Text(core.displayName)
                 .font(Brand.Font.mono(11, weight: .semibold))
-                .foregroundStyle(selected ? Brand.Color.void : Brand.Color.secondaryText)
+                .foregroundStyle(selected ? SwiftUI.Color.white : Brand.Color.secondaryText)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity)
@@ -417,6 +417,19 @@ struct HomeView: View {
         let nodes = XrayNodeCatalog.nodes(from: active.content)
         let tag = XrayNodeSelection.selectedTag(for: active.id)
         return (nodes.first { $0.tag == tag } ?? nodes.first)?.displayName
+    }
+
+    private var modeBinding: Binding<ProxyMode> {
+        Binding(
+            get: { modeStore.mode },
+            set: { newMode in
+                guard newMode != modeStore.mode else { return }
+                modeStore.mode = newMode
+                if tunnel.status == .connected {
+                    Task { await tunnel.reconnect() }
+                }
+            }
+        )
     }
 
     // MARK: - State

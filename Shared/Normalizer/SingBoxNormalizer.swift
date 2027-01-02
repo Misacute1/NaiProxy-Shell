@@ -13,7 +13,10 @@ enum SingBoxNormalizer: JSONCoreNormalizer {
 
     static func normalize(_ content: String, useZashboard: Bool) throws -> String {
         var root = try parseJSONObject(content)
-        convertXrayOutboundsIfNeeded(&root)
+        let decoderMode = (root["decoderMode"] as? String) ?? "global"
+        root.removeValue(forKey: "decoderMode")
+        let converted = convertXrayOutboundsIfNeeded(&root, decoderMode: decoderMode)
+        if !converted { applyModeToNativeConfig(&root, decoderMode: decoderMode) }
         var inbounds = (root["inbounds"] as? [[String: Any]]) ?? []
         if let first = inbounds.firstIndex(where: { isTunInbound($0, typeKey: "type") }) {
             var patched = inbounds[first]
@@ -66,14 +69,20 @@ enum SingBoxNormalizer: JSONCoreNormalizer {
 // Subscription import produces Xray JSON (protocol/settings/streamSettings).
 // sing-box cannot read that shape, so convert outbounds before use.
 extension SingBoxNormalizer {
-    static func convertXrayOutboundsIfNeeded(_ root: inout [String: Any]) {
+    @discardableResult
+    static func convertXrayOutboundsIfNeeded(_ root: inout [String: Any], decoderMode: String = "global") -> Bool {
         guard let outbounds = root["outbounds"] as? [[String: Any]],
-              outbounds.contains(where: { $0["protocol"] != nil }) else { return }
+              outbounds.contains(where: { $0["protocol"] != nil }) else { return false }
         var converted: [[String: Any]] = []
         var proxyTags: [String] = []
         for ob in outbounds {
             guard let proto = (ob["protocol"] as? String)?.lowercased() else { continue }
-            let tag = (ob["tag"] as? String) ?? proto
+            var tag = (ob["tag"] as? String) ?? proto
+            if converted.contains(where: { ($0["tag"] as? String) == tag }) {
+                var n = 2
+                while converted.contains(where: { ($0["tag"] as? String) == "\(tag)-\(n)" }) { n += 1 }
+                tag = "\(tag)-\(n)"
+            }
             let settings = (ob["settings"] as? [String: Any]) ?? [:]
             let stream = (ob["streamSettings"] as? [String: Any]) ?? [:]
             switch proto {
@@ -137,7 +146,7 @@ extension SingBoxNormalizer {
                 continue
             }
         }
-        guard !proxyTags.isEmpty else { return }
+        guard !proxyTags.isEmpty else { return false }
         if !converted.contains(where: { ($0["type"] as? String) == "direct" }) {
             converted.append(["type": "direct", "tag": "direct"])
         }
@@ -159,8 +168,6 @@ extension SingBoxNormalizer {
             "outbounds": proxyTags, "default": preferred,
         ], at: 0)
         root["outbounds"] = converted
-        let decoderMode = (root["decoderMode"] as? String) ?? "global"
-        root.removeValue(forKey: "decoderMode")
         root.removeValue(forKey: "routing")
         var route = (root["route"] as? [String: Any]) ?? [:]
         route["final"] = decoderMode == "direct" ? "direct" : "proxy-select"
@@ -168,7 +175,7 @@ extension SingBoxNormalizer {
         var singRules: [[String: Any]] = [["protocol": "dns", "outbound": "dns-out"]]
         if decoderMode == "rule" {
             singRules.append(["ip_is_private": true, "outbound": "direct"])
-            singRules.append(["domain_suffix": [".cn"], "outbound": "direct"])
+            singRules.append(["domain_suffix": ["cn"], "outbound": "direct"])
         }
         route["rules"] = singRules
         root["route"] = route
@@ -182,6 +189,39 @@ extension SingBoxNormalizer {
                 "strategy": "prefer_ipv4",
             ]
         }
+        return true
+    }
+
+    /// Native sing-box config: decoderMode was previously left in the JSON
+    /// (strict decoder rejects unknown fields) and the mode never applied.
+    private static func applyModeToNativeConfig(_ root: inout [String: Any], decoderMode: String) {
+        var outbounds = (root["outbounds"] as? [[String: Any]]) ?? []
+        func tagOf(_ o: [String: Any]) -> String? { o["tag"] as? String }
+        let directTag = outbounds.first { ($0["type"] as? String) == "direct" }.flatMap(tagOf) ?? "direct"
+        if !outbounds.contains(where: { tagOf($0) == directTag }) {
+            outbounds.append(["type": "direct", "tag": directTag])
+            root["outbounds"] = outbounds
+        }
+        let proxyTag = outbounds.first {
+            let t = ($0["type"] as? String) ?? ""
+            return !["direct", "block", "dns"].contains(t)
+        }.flatMap(tagOf)
+        var route = (root["route"] as? [String: Any]) ?? [:]
+        switch decoderMode {
+        case "direct":
+            route["final"] = directTag
+        case "rule":
+            if let proxyTag { route["final"] = proxyTag }
+            var rules = (route["rules"] as? [[String: Any]]) ?? []
+            let ours: [[String: Any]] = [
+                ["ip_is_private": true, "outbound": directTag],
+                ["domain_suffix": ["cn"], "outbound": directTag],
+            ]
+            route["rules"] = ours + rules
+        default:
+            if let proxyTag { route["final"] = proxyTag }
+        }
+        root["route"] = route
     }
 
     private static func intVal(_ v: Any?) -> Int? {

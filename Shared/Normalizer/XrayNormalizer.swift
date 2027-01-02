@@ -15,6 +15,7 @@ enum XrayNormalizer: JSONCoreNormalizer {
 
     static func normalize(_ content: String, useZashboard _: Bool, stripGeoRules: Bool) throws -> String {
         var root = try parseJSONObject(content)
+        root.removeValue(forKey: "decoderMode")
         root.removeValue(forKey: "burstObservatory")
         root.removeValue(forKey: "observatory")
 
@@ -64,6 +65,7 @@ enum XrayNormalizer: JSONCoreNormalizer {
     private static func sanitizeOutbounds(_ outbounds: [[String: Any]]) -> [[String: Any]] {
         outbounds.map { outbound in
             var copy = outbound
+            copy.removeValue(forKey: "remark")
             copy.removeValue(forKey: "burstObservatory")
             copy.removeValue(forKey: "observatory")
             return copy

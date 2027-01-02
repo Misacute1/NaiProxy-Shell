@@ -8,6 +8,8 @@ import SwiftUI
 struct NodePickerView: View {
     let configuration: Configuration
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var tunnel: TunnelManager
+    @EnvironmentObject private var store: ConfigurationStore
     @State private var selectedTag: String
 
     init(configuration: Configuration) {
@@ -32,8 +34,13 @@ struct NodePickerView: View {
         List {
             ForEach(nodes) { node in
                 Button {
+                    let changed = selectedTag != node.tag
                     selectedTag = node.tag
                     XrayNodeSelection.setSelectedTag(node.tag, for: configuration.id)
+                    if changed, tunnel.status == .connected,
+                       store.active?.id == configuration.id {
+                        Task { await tunnel.reconnect() }
+                    }
                 } label: {
                     HStack(spacing: 12) {
                         Circle().fill(selectedTag == node.tag ? Brand.Color.neon : Brand.Color.neon.opacity(0.25))
@@ -75,7 +82,7 @@ struct NodePickerView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            Text("点选节点后，断开重连生效。")
+            Text(tunnel.status == .connected ? "点选节点后自动重连生效。" : "点选节点后，连接时生效。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.vertical, 8)

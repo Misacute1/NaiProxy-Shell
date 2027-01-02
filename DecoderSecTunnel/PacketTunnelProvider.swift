@@ -22,6 +22,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var lastUseZashboard = false
     private var geoStripped = false
     private var sessionStartedAt: Date?
+    private var trafficBaseline: [String: (up: UInt32, down: UInt32)] = [:]
 
     private var pathMonitor: NWPathMonitor?
     private let pathMonitorQueue = DispatchQueue(label: "com.decodersec.app.pathMonitor", qos: .utility)
@@ -121,6 +122,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 return
             }
 
+            self.trafficBaseline = Self.interfaceCounters()
             self.coreStarted = true
             self.coreError = nil
             TunnelLogBuffer.shared.append("EvcoreStartCore OK")
@@ -252,27 +254,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard coreStarted else {
             return ["available": false, "reason": "core not running"]
         }
-        if lastCoreType == .xray || !lastUseZashboard {
-            return Self.interfaceTrafficPayload()
+        let now = Self.interfaceCounters()
+        guard !now.isEmpty else {
+            return ["available": false, "reason": "no utun interface"]
         }
-
-        guard let url = URL(string: "http://127.0.0.1:9090/connections"),
-              let data = try? Data(contentsOf: url),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return Self.interfaceTrafficPayload()
+        var up: Int64 = 0
+        var down: Int64 = 0
+        for (name, counters) in now {
+            let base = trafficBaseline[name] ?? (up: 0, down: 0)
+            up += Int64(counters.up &- base.up)
+            down += Int64(counters.down &- base.down)
         }
-
-        let upload = (json["uploadTotal"] as? NSNumber)?.int64Value
-            ?? (json["uploadTotal"] as? Int).map(Int64.init)
-            ?? 0
-        let download = (json["downloadTotal"] as? NSNumber)?.int64Value
-            ?? (json["downloadTotal"] as? Int).map(Int64.init)
-            ?? 0
-        return [
-            "available": true,
-            "up": upload,
-            "down": download,
-        ]
+        return ["available": true, "up": up, "down": down]
     }
 
     private static func encodeJSON(_ object: [String: Any]) -> Data? {
@@ -351,14 +344,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
 // MARK: - Interface byte counters (works for every core, incl. Xray)
 extension PacketTunnelProvider {
-    fileprivate static func interfaceTrafficPayload() -> [String: Any] {
-        var up: Int64 = 0
-        var down: Int64 = 0
-        var found = false
+    fileprivate static func interfaceCounters() -> [String: (up: UInt32, down: UInt32)] {
+        var result: [String: (up: UInt32, down: UInt32)] = [:]
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else {
-            return ["available": false, "reason": "getifaddrs failed"]
-        }
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return result }
         defer { freeifaddrs(ifaddr) }
         var ptr: UnsafeMutablePointer<ifaddrs>? = first
         while let cur = ptr {
@@ -367,13 +356,10 @@ extension PacketTunnelProvider {
                addr.pointee.sa_family == UInt8(AF_LINK),
                let dataPtr = cur.pointee.ifa_data {
                 let data = dataPtr.assumingMemoryBound(to: if_data.self).pointee
-                up += Int64(data.ifi_obytes)
-                down += Int64(data.ifi_ibytes)
-                found = true
+                result[name] = (up: data.ifi_obytes, down: data.ifi_ibytes)
             }
             ptr = cur.pointee.ifa_next
         }
-        guard found else { return ["available": false, "reason": "no utun interface"] }
-        return ["available": true, "up": up, "down": down]
+        return result
     }
 }
