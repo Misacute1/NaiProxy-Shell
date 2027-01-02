@@ -375,7 +375,8 @@ struct ConfigurationsView: View {
             isDownloading = false
         }
 
-        var failures: [(id: UUID, name: String, reason: String)] = []
+        var failures: [(name: String, reason: String)] = []
+        var failedIDs = Set<UUID>()
         for config in targets {
             do {
                 guard let raw = config.sourceURL else { continue }
@@ -385,7 +386,8 @@ struct ConfigurationsView: View {
                 store.update(config, content: content)
                 syncAdditionalProfiles(from: result, base: config, resolvedURL: url.absoluteString)
             } catch {
-                failures.append((config.id, config.name, error.localizedDescription))
+                failures.append((config.name, error.localizedDescription))
+                failedIDs.insert(config.id)
             }
         }
 
@@ -393,7 +395,7 @@ struct ConfigurationsView: View {
         if tunnel.status.isActive,
            let active = store.active,
            targets.contains(where: { $0.id == active.id }),
-           !failures.contains(where: { $0.id == active.id }) {
+           !failedIDs.contains(active.id) {
             await tunnel.reconnect()
         }
         if !failures.isEmpty {
