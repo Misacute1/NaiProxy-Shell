@@ -465,12 +465,15 @@ final class TunnelManager: ObservableObject {
                 // dt > 5 means the app was backgrounded; averaging over
                 // that gap shows a fake near-zero speed. Counter resets
                 // (new utun) are clamped by max(0, ...) below.
-                if dt > 0.2, dt <= 5 {
-                    upSpeed = max(0, Int64(Double(up - self.tunnelTraffic.up) / dt))
-                    downSpeed = max(0, Int64(Double(down - self.tunnelTraffic.down) / dt))
+                if dt > 0.2, dt <= 5, up >= self.tunnelTraffic.up, down >= self.tunnelTraffic.down {
+                    upSpeed = Int64(Double(up - self.tunnelTraffic.up) / dt)
+                    downSpeed = Int64(Double(down - self.tunnelTraffic.down) / dt)
                 }
             }
-            if available { self.lastTrafficAt = now }
+            // Unavailable must clear the sample clock: keeping it made
+            // the first sample after reconnect divide by a stale dt
+            // and flash a fake speed spike.
+            self.lastTrafficAt = available ? now : nil
             self.tunnelTraffic = TunnelTrafficSnapshot(
                 available: available,
                 up: up,

@@ -97,7 +97,15 @@ struct SubscribeSheet: View {
     }
 
     static func parse(_ raw: String) -> URL? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Pasted text often carries a label around the link
+        // ("订阅: https://…"): pull out the first :// token instead
+        // of rejecting the whole paste.
+        if trimmed.contains(where: { $0.isWhitespace }),
+           let token = trimmed.split(whereSeparator: { $0.isWhitespace })
+               .first(where: { $0.contains("://") }) {
+            trimmed = String(token).trimmingCharacters(in: CharacterSet(charactersIn: "\"<>，。；;"))
+        }
         guard !trimmed.isEmpty else { return nil }
         // Fallback for links with spaces/non-ASCII names: encode only
         // illegal chars. urlFragmentAllowed alone encodes "#" (node

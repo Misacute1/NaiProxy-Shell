@@ -26,12 +26,15 @@ struct NodePickerView: View {
 
     private var nodes: [XrayNode] {
         let all = allNodes
-        let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return all }
-        return all.filter {
-            $0.displayName.lowercased().contains(q)
-                || ($0.address?.lowercased().contains(q) ?? false)
-                || ($0.proto?.lowercased().contains(q) ?? false)
+        let tokens = searchText.lowercased()
+            .split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !tokens.isEmpty else { return all }
+        // Multi-word search ("法国 orange") must match token by token;
+        // a single contains() on the whole phrase never matched.
+        return all.filter { node in
+            let haystack = [node.displayName, node.address ?? "", node.proto ?? ""]
+                .joined(separator: " ").lowercased()
+            return tokens.allSatisfy { haystack.contains($0) }
         }
     }
 

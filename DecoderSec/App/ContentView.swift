@@ -204,9 +204,9 @@ private struct DashboardTabView: View {
 
     private var speedCard: some View {
         HStack(spacing: 16) {
-            metric("arrow.down.circle.fill", "下载速度", speedText(tunnel.tunnelTraffic.downSpeed), "总量 " + bytesText(tunnel.tunnelTraffic.down))
+            metric("arrow.down.circle.fill", "下载速度", speedText(tunnel.tunnelTraffic.downSpeed), tunnel.tunnelTraffic.available ? "总量 " + bytesText(tunnel.tunnelTraffic.down) : "总量暂无")
             Divider().frame(height: 52).overlay(Brand.Color.hairline)
-            metric("arrow.up.circle.fill", "上传速度", speedText(tunnel.tunnelTraffic.upSpeed), "总量 " + bytesText(tunnel.tunnelTraffic.up))
+            metric("arrow.up.circle.fill", "上传速度", speedText(tunnel.tunnelTraffic.upSpeed), tunnel.tunnelTraffic.available ? "总量 " + bytesText(tunnel.tunnelTraffic.up) : "总量暂无")
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -259,10 +259,12 @@ private struct DashboardTabView: View {
 
     private func metric(_ icon: String, _ title: String, _ value: String, _ sub: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
+            HStack(spacing: 6) {
                 Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Brand.Color.neon)
+                    .frame(width: 22, height: 22)
+                    .background(Brand.Color.neon.opacity(0.14), in: Circle())
                 Text(title)
                     .font(Brand.Font.mono(11))
                     .foregroundStyle(Brand.Color.secondaryText)

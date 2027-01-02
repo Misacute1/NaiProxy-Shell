@@ -256,7 +256,8 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("代理")
-                    .font(.system(size: 44, weight: .bold, design: .rounded))
+                    .font(.system(size: 46, weight: .bold, design: .rounded))
+                    .shadow(color: Brand.Color.neon.opacity(0.28), radius: 12, x: 0, y: 4)
                     .foregroundStyle(LinearGradient(
                         colors: [Brand.Color.primaryText, Brand.Color.neonDim],
                         startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -293,6 +294,12 @@ struct HomeView: View {
                 .font(Brand.Font.mono(12, weight: .semibold))
                 .tracking(1.4)
                 .foregroundStyle(Brand.Color.secondaryText)
+            Text(store.selectedCore.displayName)
+                .font(Brand.Font.mono(10, weight: .semibold))
+                .foregroundStyle(Brand.Color.neon)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Brand.Color.neon.opacity(0.14), in: Capsule())
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
