@@ -184,7 +184,7 @@ struct SettingsView: View {
                     HStack {
                         Text(String(localized: "Version"))
                         Spacer()
-                        Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
+                        Text("\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"))")
                             .font(Brand.Font.mono(12))
                             .foregroundStyle(Brand.Color.secondaryText)
                     }
@@ -194,6 +194,7 @@ struct SettingsView: View {
                 }
             }
             .background(Brand.Color.void)
+            .tint(Brand.Color.neon)
             .navigationTitle(String(localized: "Settings"))
             .modifier(HideScrollBackgroundIfAvailable())
             .onChange(of: appState.alwaysOnEnabled) { newValue in

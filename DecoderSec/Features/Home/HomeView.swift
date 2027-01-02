@@ -209,7 +209,6 @@ struct HomeView: View {
             )
             .scaleEffect(pulse ? 1.06 : 0.94)
             .blur(radius: 10)
-            .animation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true), value: pulse)
 
             LinearGradient(
                 colors: [
@@ -254,7 +253,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(Capsule().fill(SwiftUI.Color.white.opacity(0.45)))
+        .background(Capsule().fill(SwiftUI.Color.white.opacity(0.62)))
         .overlay(Capsule().stroke(Brand.Color.hairline, lineWidth: 1))
     }
 
@@ -372,6 +371,7 @@ struct HomeView: View {
                     coreChip(core)
                 }
             }
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: store.selectedCore)
 
             Picker("代理模式", selection: modeBinding) {
                 ForEach(ProxyMode.allCases) { m in

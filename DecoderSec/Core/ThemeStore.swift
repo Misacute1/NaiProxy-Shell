@@ -202,6 +202,6 @@ final class ProxyModeStore: ObservableObject {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: "decoder.proxyMode") }
     }
     private init() {
-        mode = ProxyMode(rawValue: UserDefaults.standard.string(forKey: "decoder.proxyMode") ?? "") ?? .global
+        mode = ProxyMode(rawValue: UserDefaults.standard.string(forKey: "decoder.proxyMode") ?? "") ?? .rule
     }
 }

@@ -111,6 +111,12 @@ private struct DashboardTabView: View {
                 Rectangle().fill(.ultraThinMaterial).opacity(themeStore.glassOpacity).ignoresSafeArea()
             } else {
                 Brand.Color.void.ignoresSafeArea()
+                Circle().fill(paletteStore.palette.primary.color.opacity(0.45))
+                    .frame(width: 320, height: 320).blur(radius: 80)
+                    .offset(x: 140, y: -320).allowsHitTesting(false)
+                Circle().fill(paletteStore.palette.secondary.color.opacity(0.4))
+                    .frame(width: 300, height: 300).blur(radius: 85)
+                    .offset(x: -150, y: 300).allowsHitTesting(false)
             }
 
             ScrollView {
@@ -130,8 +136,9 @@ private struct DashboardTabView: View {
         }
         .onAppear { if tunnel.status == .connected { tunnel.refreshTraffic() } }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            guard tunnel.status == .connected else { return }
             tick &+= 1
-            if tunnel.status == .connected && tick % 2 == 0 {
+            if tick % 2 == 0 {
                 tunnel.refreshTraffic()
             }
         }
