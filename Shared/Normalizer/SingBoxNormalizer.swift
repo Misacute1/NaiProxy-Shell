@@ -15,10 +15,18 @@ enum SingBoxNormalizer: JSONCoreNormalizer {
         var root = try parseJSONObject(content)
         let decoderMode = (root["decoderMode"] as? String) ?? "global"
         root.removeValue(forKey: "decoderMode")
-        let converted = convertXrayOutboundsIfNeeded(&root, decoderMode: decoderMode)
+        // .conf rule config rules injected by the app; strict
+        // decoder would reject the carrier key, so lift it out.
+        let confRules: [ConfRule] = ((root["decoderRules"] as? [[String]]) ?? [])
+            .compactMap { parts in
+                guard parts.count >= 3 else { return nil }
+                return ConfRule(type: parts[0], value: parts[1], policy: parts[2], raw: "")
+            }
+        root.removeValue(forKey: "decoderRules")
+        let converted = convertXrayOutboundsIfNeeded(&root, decoderMode: decoderMode, confRules: confRules)
         if !converted {
             sanitizeNativeReferences(&root)
-            applyModeToNativeConfig(&root, decoderMode: decoderMode)
+            applyModeToNativeConfig(&root, decoderMode: decoderMode, confRules: confRules)
         }
         var inbounds = (root["inbounds"] as? [[String: Any]]) ?? []
         if let first = inbounds.firstIndex(where: { isTunInbound($0, typeKey: "type") }) {
@@ -73,7 +81,7 @@ enum SingBoxNormalizer: JSONCoreNormalizer {
 // sing-box cannot read that shape, so convert outbounds before use.
 extension SingBoxNormalizer {
     @discardableResult
-    static func convertXrayOutboundsIfNeeded(_ root: inout [String: Any], decoderMode: String = "global") -> Bool {
+    static func convertXrayOutboundsIfNeeded(_ root: inout [String: Any], decoderMode: String = "global", confRules: [ConfRule] = []) -> Bool {
         guard let outbounds = root["outbounds"] as? [[String: Any]],
               outbounds.contains(where: { $0["protocol"] != nil }) else { return false }
         var converted: [[String: Any]] = []
@@ -423,7 +431,14 @@ extension SingBoxNormalizer {
         var route = (root["route"] as? [String: Any]) ?? [:]
         route["final"] = decoderMode == "direct" ? directTag : selectorTag
         var singRules: [[String: Any]] = [["protocol": "dns", "outbound": dnsTag]]
-        if decoderMode == "rule" {
+        if decoderMode == "rule", !confRules.isEmpty {
+            let blockTag = converted.first { ($0["type"] as? String) == "block" }
+                .flatMap { $0["tag"] as? String } ?? "block"
+            let translated = translateConfRules(confRules, directTag: directTag,
+                                                proxyTag: selectorTag, blockTag: blockTag)
+            singRules += translated.rules
+            if let final = translated.final { route["final"] = final }
+        } else if decoderMode == "rule" {
             // Use the resolved directTag, not the literal "direct":
             // when a proxy node owns that tag the real direct
             // outbound is renamed (direct-2), and literal rules
@@ -514,7 +529,7 @@ extension SingBoxNormalizer {
 
     /// Native sing-box config: decoderMode was previously left in the JSON
     /// (strict decoder rejects unknown fields) and the mode never applied.
-    private static func applyModeToNativeConfig(_ root: inout [String: Any], decoderMode: String) {
+    private static func applyModeToNativeConfig(_ root: inout [String: Any], decoderMode: String, confRules: [ConfRule] = []) {
         // Leftover Xray "routing" is an unknown field for sing-box's
         // strict decoder; drop it on the native path too.
         root.removeValue(forKey: "routing")
@@ -560,6 +575,24 @@ extension SingBoxNormalizer {
         switch decoderMode {
         case "direct":
             route["final"] = directTag
+        case "rule" where !confRules.isEmpty:
+            if let proxyTag {
+                var blockTag = outbounds.first { typeOf($0) == "block" }.flatMap(tagOf)
+                if blockTag == nil {
+                    var candidate = "block"
+                    var n = 2
+                    while outbounds.contains(where: { tagOf($0) == candidate }) {
+                        candidate = "block-\(n)"; n += 1
+                    }
+                    blockTag = candidate
+                    outbounds.append(["type": "block", "tag": candidate])
+                    root["outbounds"] = outbounds
+                }
+                let translated = translateConfRules(confRules, directTag: directTag,
+                                                    proxyTag: proxyTag, blockTag: blockTag ?? "block")
+                route["rules"] = translated.rules
+                route["final"] = translated.final ?? proxyTag
+            }
         case "rule":
             if let proxyTag { route["final"] = proxyTag }
             var rules = (route["rules"] as? [[String: Any]]) ?? []
@@ -579,6 +612,41 @@ extension SingBoxNormalizer {
             if let proxyTag { route["final"] = proxyTag }
         }
         root["route"] = route
+    }
+
+    /// Translate .conf [Rule] lines to sing-box route rules.
+    /// GEOIP/RULE-SET need rule-set databases sing-box loads
+    /// separately; they are skipped here rather than guessed.
+    private static func translateConfRules(_ confRules: [ConfRule], directTag: String,
+                                           proxyTag: String, blockTag: String)
+        -> (rules: [[String: Any]], final: String?) {
+        func outbound(_ policy: String) -> String {
+            switch policy.uppercased() {
+            case "DIRECT": return directTag
+            case "REJECT", "REJECT-DROP": return blockTag
+            default: return proxyTag
+            }
+        }
+        var rules: [[String: Any]] = []
+        var final: String?
+        for rule in confRules {
+            let out = outbound(rule.policy)
+            switch rule.type {
+            case "DOMAIN":
+                rules.append(["domain": [rule.value.lowercased()], "outbound": out])
+            case "DOMAIN-SUFFIX":
+                rules.append(["domain_suffix": [rule.value.lowercased()], "outbound": out])
+            case "DOMAIN-KEYWORD":
+                rules.append(["domain_keyword": [rule.value.lowercased()], "outbound": out])
+            case "IP-CIDR", "IP-CIDR6":
+                rules.append(["ip_cidr": [rule.value], "outbound": out])
+            case "FINAL":
+                final = out
+            default:
+                continue
+            }
+        }
+        return (rules, final)
     }
 
     private static func intVal(_ v: Any?) -> Int? {

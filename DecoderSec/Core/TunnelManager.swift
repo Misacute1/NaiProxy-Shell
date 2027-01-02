@@ -208,11 +208,25 @@ final class TunnelManager: ObservableObject {
                 return line.hasPrefix("mode:") || line.hasPrefix("mode :")
             }
             lines.insert("mode: \(mode.rawValue)", at: 0)
+            if mode == .rule, let conf = RuleConfigStore.shared.active {
+                lines = Self.applyConfRulesToMihomo(lines, conf: conf)
+            }
             return lines.joined(separator: "\n")
         }
         var content = XrayNodeSelection.applySelection(to: configuration.content, configID: configuration.id)
         if var root = try? JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any] {
             root["decoderMode"] = mode.rawValue
+            if mode == .rule, let conf = RuleConfigStore.shared.active {
+                let confRules = ConfRuleParser.parseRules(conf.content)
+                if !confRules.isEmpty {
+                    // sing-box path translates these in its normalizer.
+                    root["decoderRules"] = confRules.map { [$0.type, $0.value, $0.policy] }
+                    if configuration.coreType == .xray {
+                        root = Self.applyConfRulesToXray(root, confRules: confRules,
+                                                         configuration: configuration)
+                    }
+                }
+            }
             if configuration.coreType == .xray, mode != .rule {
                 var routing = (root["routing"] as? [String: Any]) ?? [:]
                 let targetTag: String
@@ -253,6 +267,121 @@ final class TunnelManager: ObservableObject {
             }
         }
         return content
+    }
+
+    /// Build Xray routing.rules from .conf [Rule] lines.
+    private static func applyConfRulesToXray(_ rootIn: [String: Any], confRules: [ConfRule],
+                                             configuration: Configuration) -> [String: Any] {
+        var root = rootIn
+        var outbounds = (root["outbounds"] as? [[String: Any]]) ?? []
+        func ensureTag(protocol proto: String, preferred: String) -> String {
+            if let found = outbounds.first(where: {
+                (($0["protocol"] as? String)?.lowercased() == proto)
+            }), let tag = found["tag"] as? String, !tag.isEmpty {
+                return tag
+            }
+            var tag = preferred
+            var n = 2
+            while outbounds.contains(where: { ($0["tag"] as? String) == tag }) {
+                tag = "\(preferred)-\(n)"; n += 1
+            }
+            outbounds.append(["tag": tag, "protocol": proto])
+            return tag
+        }
+        let directTag = ensureTag(protocol: "freedom", preferred: "direct")
+        let blockTag = ensureTag(protocol: "blackhole", preferred: "block")
+        root["outbounds"] = outbounds
+        let proxyTag = XrayNodeSelection.validTag(for: configuration.id,
+                                                  content: configuration.content) ?? "proxy"
+        func outbound(_ policy: String) -> String {
+            switch policy.uppercased() {
+            case "DIRECT": return directTag
+            case "REJECT", "REJECT-DROP": return blockTag
+            default: return proxyTag
+            }
+        }
+        var rules: [[String: Any]] = []
+        for rule in confRules {
+            let out = outbound(rule.policy)
+            switch rule.type {
+            case "DOMAIN":
+                rules.append(["type": "field", "outboundTag": out,
+                              "domain": ["full:\(rule.value.lowercased())"]])
+            case "DOMAIN-SUFFIX":
+                rules.append(["type": "field", "outboundTag": out,
+                              "domain": ["domain:\(rule.value.lowercased())"]])
+            case "DOMAIN-KEYWORD":
+                rules.append(["type": "field", "outboundTag": out,
+                              "domain": ["keyword:\(rule.value.lowercased())"]])
+            case "IP-CIDR", "IP-CIDR6":
+                rules.append(["type": "field", "outboundTag": out, "ip": [rule.value]])
+            case "GEOIP":
+                rules.append(["type": "field", "outboundTag": out,
+                              "ip": ["geoip:\(rule.value.lowercased())"]])
+            case "FINAL":
+                rules.append(["type": "field", "outboundTag": out, "network": "tcp,udp"])
+            default:
+                continue
+            }
+        }
+        var routing = (root["routing"] as? [String: Any]) ?? [:]
+        routing["rules"] = rules
+        root["routing"] = routing
+        return root
+    }
+
+    /// Replace the top-level rules: block in a mihomo YAML with
+    /// the .conf rules (FINAL becomes MATCH; PROXY maps to the
+    /// first proxy-group name, since mihomo has no built-in
+    /// PROXY group). No group found: leave the config untouched
+    /// rather than emit rules pointing nowhere.
+    private static func applyConfRulesToMihomo(_ linesIn: [String], conf: RuleConfigFile) -> [String] {
+        let confRules = ConfRuleParser.parseRules(conf.content)
+        guard !confRules.isEmpty else { return linesIn }
+        var groupName: String?
+        var inGroups = false
+        for line in linesIn {
+            if let first = line.first, !first.isWhitespace {
+                inGroups = line.hasPrefix("proxy-groups:")
+                continue
+            }
+            if inGroups {
+                let t = line.trimmingCharacters(in: .whitespaces)
+                if t.hasPrefix("- name:") {
+                    groupName = t.dropFirst("- name:".count)
+                        .trimmingCharacters(in: .whitespaces)
+                        .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                    break
+                }
+            }
+        }
+        guard let groupName, !groupName.isEmpty else { return linesIn }
+        var lines: [String] = []
+        var skippingRules = false
+        for line in linesIn {
+            if let first = line.first, !first.isWhitespace {
+                skippingRules = line.hasPrefix("rules:")
+                if skippingRules { continue }
+            }
+            if skippingRules { continue }
+            lines.append(line)
+        }
+        lines.append("rules:")
+        for rule in confRules {
+            let policy: String
+            switch rule.policy.uppercased() {
+            case "DIRECT": policy = "DIRECT"
+            case "REJECT", "REJECT-DROP": policy = "REJECT"
+            default: policy = groupName
+            }
+            if rule.type == "FINAL" {
+                lines.append("  - MATCH,\(policy)")
+            } else if ["DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD",
+                       "IP-CIDR", "IP-CIDR6", "GEOIP"].contains(rule.type) {
+                lines.append("  - \(rule.type),\(rule.value),\(policy)")
+            }
+        }
+        return lines
     }
 
     func refreshCoreStatus(retries: Int = 1) {

@@ -317,3 +317,107 @@ enum HappRoutingApplier {
         return def
     }
 }
+
+// MARK: - Shadowrocket-style .conf rule configs
+
+/// One parsed rule line from a .conf [Rule] section,
+/// e.g. DOMAIN-SUFFIX,google.com,PROXY / GEOIP,CN,DIRECT /
+/// FINAL,PROXY.
+struct ConfRule: Equatable {
+    var type: String
+    var value: String
+    var policy: String
+    var raw: String
+}
+
+enum ConfRuleParser {
+    static func parseRules(_ content: String) -> [ConfRule] {
+        var inRule = false
+        var rules: [ConfRule] = []
+        for rawLine in content.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("[") {
+                inRule = line.lowercased().hasPrefix("[rule]")
+                continue
+            }
+            guard inRule, !line.isEmpty,
+                  !line.hasPrefix("#"), !line.hasPrefix(";"),
+                  !line.hasPrefix("//") else { continue }
+            let parts = line.split(separator: ",", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count >= 2 else { continue }
+            let type = parts[0].uppercased()
+            if type == "FINAL" {
+                rules.append(ConfRule(type: type, value: "", policy: parts[1].uppercased(), raw: line))
+            } else if parts.count >= 3 {
+                rules.append(ConfRule(type: type, value: parts[1],
+                                      policy: parts[2].uppercased(), raw: line))
+            }
+        }
+        return rules
+    }
+
+    static func sections(_ content: String) -> [(name: String, lines: [String])] {
+        var result: [(String, [String])] = []
+        var current = ("", [String]())
+        for rawLine in content.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("[") && line.hasSuffix("]") {
+                if !current.0.isEmpty || !current.1.isEmpty { result.append(current) }
+                current = (String(line.dropFirst().dropLast()), [])
+            } else if !line.isEmpty {
+                current.1.append(line)
+            }
+        }
+        if !current.0.isEmpty || !current.1.isEmpty { result.append(current) }
+        return result
+    }
+
+    /// Test one domain or IP against the rules in order.
+    /// GEOIP / RULE-SET cannot be evaluated locally (no geo
+    /// database lookup in-app); they are reported as skipped
+    /// instead of guessed.
+    static func test(_ input: String, rules: [ConfRule])
+        -> (matched: ConfRule?, skipped: [ConfRule]) {
+        let target = input.trimmingCharacters(in: .whitespaces).lowercased()
+        var skipped: [ConfRule] = []
+        for rule in rules {
+            let value = rule.value.lowercased()
+            switch rule.type {
+            case "DOMAIN":
+                if target == value { return (rule, skipped) }
+            case "DOMAIN-SUFFIX":
+                if target == value || target.hasSuffix("." + value) { return (rule, skipped) }
+            case "DOMAIN-KEYWORD":
+                if target.contains(value) { return (rule, skipped) }
+            case "IP-CIDR", "IP-CIDR6":
+                if ipInCIDR(target, cidr: rule.value) { return (rule, skipped) }
+            case "FINAL":
+                return (rule, skipped)
+            default:
+                skipped.append(rule)
+            }
+        }
+        return (nil, skipped)
+    }
+
+    static func ipInCIDR(_ ip: String, cidr: String) -> Bool {
+        let parts = cidr.split(separator: "/")
+        guard parts.count == 2, let bits = Int(parts[1]) else { return false }
+        func v4(_ s: String) -> UInt32? {
+            let octets = s.split(separator: ".")
+            guard octets.count == 4 else { return nil }
+            var value: UInt32 = 0
+            for octet in octets {
+                guard let n = UInt32(octet), n <= 255 else { return nil }
+                value = (value << 8) | n
+            }
+            return value
+        }
+        guard let addr = v4(ip), let base = v4(String(parts[0])),
+              (0...32).contains(bits) else { return false }
+        if bits == 0 { return true }
+        let mask: UInt32 = bits == 32 ? 0xFFFF_FFFF : (~UInt32(0) << (32 - bits))
+        return (addr & mask) == (base & mask)
+    }
+}
