@@ -37,7 +37,7 @@ struct NodePickerView: View {
             .components(separatedBy: separators).filter { !$0.isEmpty }
         guard !tokens.isEmpty else { return all }
         return all.filter { node in
-            let haystack = [node.displayName, node.address ?? "", node.proto ?? ""]
+            let haystack = [node.displayName, node.address ?? "", node.proto ?? "", Self.protoLabel(node.proto ?? "")]
                 .joined(separator: " ").lowercased()
                 .components(separatedBy: separators).joined(separator: " ")
             // Compact form lets "hk01" match "hk-01" / "HK 01".
@@ -54,6 +54,7 @@ struct NodePickerView: View {
         case "wireguard": return "WG"
         case "hysteria2": return "HY2"
         case "hysteria": return "HY"
+        case "anytls": return "ATLS"
         default: return proto.uppercased()
         }
     }

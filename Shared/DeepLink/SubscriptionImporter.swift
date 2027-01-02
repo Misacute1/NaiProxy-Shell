@@ -171,15 +171,7 @@ enum SubscriptionImporter {
         // used to fall through to share-link shredding. Match
         // top-level YAML keys at line starts so a node name that
         // merely contains the word cannot trigger this branch.
-        let yamlKeys = ["proxies:", "proxy-groups:", "proxy-providers:",
-                        "rule-providers:", "mixed-port:", "redir-port:",
-                        "tproxy-port:", "allow-lan:", "external-controller:",
-                        "port:", "socks-port:", "mode:", "log-level:",
-                        "ipv6:", "tun:", "dns:", "rules:", "sniffer:"]
-        let isYAML = text.components(separatedBy: .newlines).contains { line in
-            let t = line.trimmingCharacters(in: .whitespaces)
-            return yamlKeys.contains { t.hasPrefix($0) || t.hasPrefix("\"" + String($0.dropLast()) + "\":") }
-        }
+        let isYAML = looksLikeMihomoYAML(text)
         if isYAML {
             var routing: String?
             for line in text.components(separatedBy: .newlines) {
@@ -221,6 +213,23 @@ enum SubscriptionImporter {
             code: -2,
             userInfo: [NSLocalizedDescriptionKey: String(localized: "Unrecognized subscription body.")]
         )
+    }
+
+    /// Line-start top-level mihomo keys. Shared with import-site
+    /// core detection: checking only contains("proxies:")
+    /// misclassified provider-only YAML (no proxies: key) as
+    /// sing-box JSON, and a JSON node named with "proxies:" in
+    /// it as mihomo.
+    static func looksLikeMihomoYAML(_ text: String) -> Bool {
+        let yamlKeys = ["proxies:", "proxy-groups:", "proxy-providers:",
+                        "rule-providers:", "mixed-port:", "redir-port:",
+                        "tproxy-port:", "allow-lan:", "external-controller:",
+                        "port:", "socks-port:", "mode:", "log-level:",
+                        "ipv6:", "tun:", "dns:", "rules:", "sniffer:"]
+        return text.components(separatedBy: .newlines).contains { line in
+            let t = line.trimmingCharacters(in: .whitespaces)
+            return yamlKeys.contains { t.hasPrefix($0) || t.hasPrefix("\"" + String($0.dropLast()) + "\":") }
+        }
     }
 
     /// Panels emit "remarks": "" — an empty name left the config

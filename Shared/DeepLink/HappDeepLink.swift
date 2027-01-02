@@ -37,9 +37,16 @@ enum RoutingPayload: Equatable {
 enum HappDeepLink {
     static let primaryScheme = "happ"
     static let aliasSchemes: Set<String> = ["happ", "everywhere", "decodersec", "decoder"]
+    // Every scheme ShareLinkToXray can parse; missing ones
+    // (tuic/anytls/hysteria/ssh/naive/socks5h) made a pasted or
+    // deep-linked single node fall through to the generic URL
+    // branch instead of importing. http/https stay out: those
+    // are subscription URLs, not single nodes, here.
     static let shareSchemes: Set<String> = [
         "vless", "vmess", "trojan", "ss", "ssr",
-        "socks", "socks5", "hysteria2", "hy2", "wireguard", "wg"
+        "socks", "socks5", "socks5h", "hysteria2", "hy2",
+        "hysteria", "tuic", "anytls", "ssh",
+        "wireguard", "wg", "naive", "naive+https", "naive+quic"
     ]
 
     static func parse(_ url: URL) -> HappDeepLinkAction? {

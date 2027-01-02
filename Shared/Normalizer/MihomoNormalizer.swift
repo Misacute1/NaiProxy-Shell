@@ -51,6 +51,13 @@ enum MihomoNormalizer: CoreNormalizer {
         // mihomo rejects) can merge its extra subkeys into the
         // first block instead of emitting a second tun:.
         var tunForcedIndex: Int? = nil
+        // YAML parsers reject duplicate mapping keys outright, so a
+        // panel body repeating a top-level key (dns:/rules:/mode:
+        // twice, or a quoted "mode": next to the mode: line we
+        // inject) made mihomo refuse the whole config. Keep the
+        // first occurrence, drop later blocks. tun:/log-level:
+        // keep their dedicated merge/cap handling below.
+        var seenTopLevelKeys: Set<String> = []
 
         while i < lines.count {
             let line = lines[i]
@@ -62,6 +69,16 @@ enum MihomoNormalizer: CoreNormalizer {
                     i += 1
                 }
                 continue
+            }
+
+            if let topKey = topLevelKey(line),
+               topKey != "tun", topKey != "log-level" {
+                if seenTopLevelKeys.contains(topKey) {
+                    i += 1
+                    while i < lines.count, !isColumnZeroContent(lines[i]) { i += 1 }
+                    continue
+                }
+                seenTopLevelKeys.insert(topKey)
             }
 
             if matchesTopLevelKey(line, key: "tun") {
@@ -227,6 +244,22 @@ enum MihomoNormalizer: CoreNormalizer {
         }
     }
     
+    /// Plain/quoted top-level mapping key of a column-zero line,
+    /// nil for list items, comments, document markers, flow maps.
+    private static func topLevelKey(_ line: String) -> String? {
+        guard let first = line.first, !first.isWhitespace,
+              first != "#", first != "-", first != "{" else { return nil }
+        guard let colon = line.firstIndex(of: ":") else { return nil }
+        let raw = String(line[..<colon])
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))
+        guard !raw.isEmpty,
+              raw.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
+        else { return nil }
+        let rest = line[line.index(after: colon)...]
+        if let next = rest.first, next != " ", next != "\t", next != "#" { return nil }
+        return raw
+    }
+
     private static func isColumnZeroContent(_ line: String) -> Bool {
         guard let first = line.first else { return false }
         if first == " " || first == "\t" { return false }
