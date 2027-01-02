@@ -524,7 +524,7 @@ struct HomeView: View {
 
 /// Gentle press-down scale for the big connect button.
 private struct PressScaleButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration: ButtonStyleConfiguration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.28, dampingFraction: 0.75), value: configuration.isPressed)
