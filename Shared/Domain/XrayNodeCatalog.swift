@@ -15,18 +15,41 @@ struct XrayNode: Identifiable, Equatable {
 }
 
 enum XrayNodeCatalog {
+    // Home/dashboard re-render every second; parsing a 100+ node
+    // subscription JSON each tick is wasted work. Cache by content hash.
+    private static var cache: [String: [XrayNode]] = [:]
+    private static let cacheLock = NSLock()
+
     static func nodes(from json: String) -> [XrayNode] {
+        let key = json
+        cacheLock.lock()
+        if let hit = cache[key] { cacheLock.unlock(); return hit }
+        cacheLock.unlock()
+        let result = parseNodes(from: json)
+        cacheLock.lock()
+        if cache.count > 4 { cache.removeAll() }
+        cache[key] = result
+        cacheLock.unlock()
+        return result
+    }
+
+    private static func parseNodes(from json: String) -> [XrayNode] {
         guard let data = json.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let outbounds = root["outbounds"] as? [[String: Any]] else {
             return []
         }
+        var seenTags = Set<String>()
         return outbounds.compactMap { item in
             guard let tag = item["tag"] as? String, !tag.isEmpty else { return nil }
+            // Duplicate tags break SwiftUI Identifiable diffing in node lists.
+            guard seenTags.insert(tag).inserted else { return nil }
             let lower = tag.lowercased()
             if lower == "direct" || lower == "block" || lower == "dns_out" || lower == "dns-out" { return nil }
-            let proto = (item["protocol"] as? String)?.lowercased() ?? ""
-            if proto == "freedom" || proto == "blackhole" { return nil }
+            // Xray uses "protocol", native sing-box uses "type". Selector /
+            // urltest groups and direct/block/dns are not selectable nodes.
+            let proto = ((item["protocol"] as? String) ?? (item["type"] as? String))?.lowercased() ?? ""
+            if ["freedom", "blackhole", "selector", "urltest", "direct", "block", "dns"].contains(proto) { return nil }
             let settings = item["settings"] as? [String: Any]
             let address = ((settings?["vnext"] as? [[String: Any]])?.first?["address"] as? String)
                 ?? ((settings?["servers"] as? [[String: Any]])?.first?["address"] as? String)

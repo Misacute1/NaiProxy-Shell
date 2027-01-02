@@ -132,6 +132,7 @@ struct SettingsView: View {
                     Button {
                         UIPasteboard.general.string = DeviceIdentity.hwid
                         hwidCopied = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { hwidCopied = false }
                     } label: {
                         Label(
                             hwidCopied ? String(localized: "Copied") : String(localized: "Copy device ID"),

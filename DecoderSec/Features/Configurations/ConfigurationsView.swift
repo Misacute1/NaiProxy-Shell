@@ -187,7 +187,7 @@ struct ConfigurationsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    if config.coreType == .xray {
+                    if config.coreType != .mihomo {
                         let count = XrayNodeCatalog.nodes(from: config.content).count
                         if count > 1 {
                             Text(String(format: String(localized: "%lld servers"), count))

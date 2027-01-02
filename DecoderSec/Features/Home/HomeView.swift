@@ -307,9 +307,13 @@ struct HomeView: View {
                 await tunnel.setEnabled(!tunnel.status.isActive, configuration: active)
             }
         } label: {
-            Text(connectTitle)
-                .font(Brand.Font.display(17))
-                .tracking(0.6)
+            HStack(spacing: 8) {
+                Image(systemName: tunnel.status.isActive ? "power" : "bolt.fill")
+                    .font(.system(size: 15, weight: .bold))
+                Text(connectTitle)
+                    .font(Brand.Font.display(17))
+                    .tracking(0.6)
+            }
                 .foregroundStyle(SwiftUI.Color.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 18)

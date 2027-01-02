@@ -169,6 +169,7 @@ private struct DashboardTabView: View {
     private var speedCard: some View {
         HStack(spacing: 16) {
             metric("↓ 下载速度", speedText(tunnel.tunnelTraffic.downSpeed), "总量 " + bytesText(tunnel.tunnelTraffic.down))
+            Divider().frame(height: 52)
             metric("↑ 上传速度", speedText(tunnel.tunnelTraffic.upSpeed), "总量 " + bytesText(tunnel.tunnelTraffic.up))
         }
         .padding(18)

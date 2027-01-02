@@ -300,6 +300,7 @@ final class TunnelManager: ObservableObject {
                     if connection.status == .disconnected || connection.status == .invalid {
                         self.connectedAt = nil
                         self.tunnelTraffic = .unavailable
+                        self.lastTrafficAt = nil
                     }
                     // Do not wipe tunnelDiagnostics / lastError on disconnect — user needs them.
                     if (connection.status == .disconnected || connection.status == .invalid)
@@ -426,7 +427,10 @@ final class TunnelManager: ObservableObject {
             var downSpeed: Int64 = 0
             if available, self.tunnelTraffic.available, let last = self.lastTrafficAt {
                 let dt = now.timeIntervalSince(last)
-                if dt > 0.2 {
+                // dt > 5 means the app was backgrounded; averaging over
+                // that gap shows a fake near-zero speed. Counter resets
+                // (new utun) are clamped by max(0, ...) below.
+                if dt > 0.2, dt <= 5 {
                     upSpeed = max(0, Int64(Double(up - self.tunnelTraffic.up) / dt))
                     downSpeed = max(0, Int64(Double(down - self.tunnelTraffic.down) / dt))
                 }
@@ -450,12 +454,20 @@ final class TunnelManager: ObservableObject {
 
         func attempt(remaining: Int, delaySeconds: Double) {
             DispatchQueue.main.asyncAfter(deadline: .now() + delaySeconds) {
-                try? session.sendProviderMessage(data) { response in
-                    if let response,
-                       let json = try? JSONSerialization.jsonObject(with: response) as? [String: Any] {
-                        DispatchQueue.main.async { handler(json) }
-                        return
+                do {
+                    try session.sendProviderMessage(data) { response in
+                        if let response,
+                           let json = try? JSONSerialization.jsonObject(with: response) as? [String: Any] {
+                            DispatchQueue.main.async { handler(json) }
+                            return
+                        }
+                        if remaining > 1 {
+                            attempt(remaining: remaining - 1, delaySeconds: 0.6)
+                        }
                     }
+                } catch {
+                    // Session not ready yet (extension still starting):
+                    // previously try? swallowed this and retries never ran.
                     if remaining > 1 {
                         attempt(remaining: remaining - 1, delaySeconds: 0.6)
                     }

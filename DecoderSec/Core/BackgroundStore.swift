@@ -30,7 +30,11 @@ final class BackgroundStore: ObservableObject {
         let maxSide: CGFloat = 1600
         let scale = min(1, maxSide / max(ui.size.width, ui.size.height))
         let size = CGSize(width: ui.size.width * scale, height: ui.size.height * scale)
-        let renderer = UIGraphicsImageRenderer(size: size)
+        // size is in points; default renderer scale is the screen scale
+        // (3x), which turned a 1600pt cap into a ~4800px bitmap.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
         let resized = renderer.image { _ in ui.draw(in: CGRect(origin: .zero, size: size)) }
         guard let jpeg = resized.jpegData(compressionQuality: 0.85) else { return }
         try? jpeg.write(to: fileURL, options: .atomic)

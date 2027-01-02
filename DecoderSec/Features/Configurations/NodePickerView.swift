@@ -12,6 +12,7 @@ struct NodePickerView: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @EnvironmentObject private var store: ConfigurationStore
     @State private var selectedTag: String
+    @State private var searchText = ""
 
     init(configuration: Configuration) {
         self.configuration = configuration
@@ -21,7 +22,13 @@ struct NodePickerView: View {
     }
 
     private var nodes: [XrayNode] {
-        XrayNodeCatalog.nodes(from: configuration.content)
+        let all = XrayNodeCatalog.nodes(from: configuration.content)
+        let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return all }
+        return all.filter {
+            $0.displayName.lowercased().contains(q)
+                || ($0.address?.lowercased().contains(q) ?? false)
+        }
     }
 
     private func subtitle(for node: XrayNode) -> String {
@@ -63,6 +70,7 @@ struct NodePickerView: View {
                 }
             }
         }
+        .searchable(text: $searchText, prompt: "搜索节点")
         .background(Brand.Color.void.ignoresSafeArea())
         .navigationTitle("选择节点")
         .navigationBarTitleDisplayMode(.inline)
