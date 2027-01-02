@@ -35,55 +35,60 @@ struct ConfigurationsView: View {
 
     private var activeID: UUID? { store.activeIDByCoreType[store.selectedCore] }
 
+    @ViewBuilder
+    private func configRow(_ config: Configuration) -> some View {
+            NavigationLink {
+                if XrayNodeCatalog.nodes(from: config.content).count > 1 {
+                    NodePickerView(configuration: config)
+                } else {
+                    ConfigEditorScreen(configuration: config)
+                }
+            } label: {
+                row(for: config)
+            }
+            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                Button {
+                    quickConnect(config)
+                } label: {
+                    Label("连接", systemImage: "bolt.fill")
+                }
+                .tint(.mint)
+                if XrayNodeCatalog.nodes(from: config.content).count > 1 {
+                    Button {
+                        pendingNodeConfig = config
+                    } label: {
+                        Label("节点", systemImage: "list.bullet")
+                    }
+                    .tint(.blue)
+                }
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if config.sourceURL != nil {
+                    Button {
+                        updateSubscription(config)
+                    } label: {
+                        Label("更新", systemImage: "arrow.clockwise")
+                    }
+                    .tint(.green)
+                }
+                Button {
+                    promptRename(config)
+                } label: {
+                    Label("重命名", systemImage: "pencil")
+                }
+                .tint(.blue)
+                Button(role: .destructive) {
+                    pendingDelete = config
+                } label: {
+                    Label("删除", systemImage: "trash")
+                }
+            }
+    }
+
     var body: some View {
         List {
             ForEach(store.configurationsForSelectedCore) { config in
-                NavigationLink {
-                    if XrayNodeCatalog.nodes(from: config.content).count > 1 {
-                        NodePickerView(configuration: config)
-                    } else {
-                        ConfigEditorScreen(configuration: config)
-                    }
-                } label: {
-                    row(for: config)
-                }
-                .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                    Button {
-                        quickConnect(config)
-                    } label: {
-                        Label("连接", systemImage: "bolt.fill")
-                    }
-                    .tint(.mint)
-                    if XrayNodeCatalog.nodes(from: config.content).count > 1 {
-                        Button {
-                            pendingNodeConfig = config
-                        } label: {
-                            Label("节点", systemImage: "list.bullet")
-                        }
-                        .tint(.blue)
-                    }
-                }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    if config.sourceURL != nil {
-                        Button {
-                            updateSubscription(config)
-                        } label: {
-                            Label("更新", systemImage: "arrow.clockwise")
-                        }
-                        .tint(.green)
-                    }
-                    Button {
-                        promptRename(config)
-                    } label: {
-                        Label("重命名", systemImage: "pencil")
-                    }
-                    .tint(.blue)
-                    Button(role: .destructive) {
-                        pendingDelete = config
-                    } label: {
-                        Label("删除", systemImage: "trash")
-                    }
-                }
+                configRow(config)
             }
         }
         .overlay {
