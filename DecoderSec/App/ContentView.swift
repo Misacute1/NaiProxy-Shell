@@ -123,7 +123,7 @@ private struct RunningRootView: View {
     var body: some View {
         ZStack {
             Brand.Color.void.ignoresSafeArea()
-            if appState.useZashboardEnabled && store.selectedCore != .xray {
+            if appState.useZashboardEnabled && tunnel.runtimeCore != .xray {
                 DashboardView()
             } else {
                 sessionChrome
@@ -163,7 +163,7 @@ private struct RunningRootView: View {
                     .font(Brand.Font.display(24))
                     .foregroundStyle(Brand.Color.primaryText)
 
-                Text("\(store.selectedCore.displayName) 运行中")
+                Text("\(tunnel.runtimeCore.displayName) 运行中")
                     .font(Brand.Font.mono(13))
                     .foregroundStyle(Brand.Color.secondaryText)
 
@@ -246,7 +246,7 @@ private struct DashboardTabView: View {
                     .font(Brand.Font.display(18))
                     .foregroundStyle(Brand.Color.primaryText)
                 Spacer()
-                Text(store.selectedCore.displayName)
+                Text(tunnel.status.isActive ? tunnel.runtimeCore.displayName : store.selectedCore.displayName)
                     .font(Brand.Font.mono(12, weight: .semibold))
                     .foregroundStyle(Brand.Color.secondaryText)
             }

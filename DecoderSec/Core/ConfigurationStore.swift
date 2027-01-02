@@ -31,9 +31,25 @@ final class ConfigurationStore: ObservableObject {
     /// cores.
     @Published private(set) var activeIDByCoreType: [CoreType: UUID] = [:]
 
-    /// The configuration that the tunnel will run with right now —
-    /// always the active one for the selected core.
+    /// The node-source profile the user picked, independent of the
+    /// runtime core. A subscription filed as sing-box can still run on
+    /// Xray (and vice versa); selecting a core must never lose the
+    /// profile, and picking a node must never change the core.
+    @Published private(set) var activeProfileID: UUID? {
+        didSet {
+            if let activeProfileID {
+                UserDefaults.standard.set(activeProfileID.uuidString, forKey: "decoder.activeProfileID")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "decoder.activeProfileID")
+            }
+        }
+    }
+
     var active: Configuration? {
+        if let id = activeProfileID,
+           let cfg = configurations.first(where: { $0.id == id }) {
+            return cfg
+        }
         guard let id = activeIDByCoreType[selectedCore] else { return nil }
         return configurations.first { $0.id == id }
     }
@@ -51,6 +67,8 @@ final class ConfigurationStore: ObservableObject {
         self.context = persistence.container.viewContext
 
         self.selectedCore = EVCore.getSelectedCore()
+        self.activeProfileID = UserDefaults.standard.string(forKey: "decoder.activeProfileID")
+            .flatMap(UUID.init(uuidString:))
 
         loadActiveMap()
 
@@ -90,8 +108,9 @@ final class ConfigurationStore: ObservableObject {
         if let firstCopy {
             activeIDByCoreType[.singbox] = firstCopy.id
             persistActiveMap()
+            if activeProfileID == nil { activeProfileID = firstCopy.id }
         }
-        selectedCore = .singbox
+        // Do not overwrite the user's chosen runtime core.
     }
 
     /// True only when persistence loaded a store AND the model actually contains
@@ -118,6 +137,10 @@ final class ConfigurationStore: ObservableObject {
             }
         }
         if changed { persistActiveMap() }
+        if let pid = activeProfileID, !configurations.contains(where: { $0.id == pid }) {
+            activeProfileID = configurations.first(where: { $0.sourceURL != nil })?.id
+                ?? configurations.first?.id
+        }
     }
 
     @discardableResult
@@ -173,9 +196,14 @@ final class ConfigurationStore: ObservableObject {
             activeIDByCoreType[type] = configurations.first { $0.coreType == type }?.id
             persistActiveMap()
         }
+        if activeProfileID == id {
+            activeProfileID = configurations.first(where: { $0.sourceURL != nil })?.id
+                ?? configurations.first?.id
+        }
     }
 
     func setActive(_ cfg: Configuration) {
+        activeProfileID = cfg.id
         activeIDByCoreType[cfg.coreType] = cfg.id
         persistActiveMap()
     }

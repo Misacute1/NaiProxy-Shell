@@ -94,8 +94,11 @@ final class DeepLinkCenter: ObservableObject {
 
     private func importSubscription(_ url: URL) async throws {
         let result = try await SubscriptionImporter.fetch(from: url)
-        let core: CoreType = result.content.contains("proxies:") ? .mihomo : .singbox
-        store.selectedCore = core
+        // Stored format only; never overwrite the user's runtime core.
+        // JSON subscriptions run on Xray or sing-box via conversion.
+        let core: CoreType = result.content.contains("proxies:")
+            ? .mihomo
+            : (store.selectedCore == .xray ? .xray : .singbox)
         var content = result.content
         if core == .xray, routing.routingEnabled, let profile = routing.activeProfile {
             content = try HappRoutingApplier.apply(profile: profile, toXrayJSON: content)
@@ -152,7 +155,6 @@ final class DeepLinkCenter: ObservableObject {
         if routing.routingEnabled, let profile = routing.activeProfile {
             content = try HappRoutingApplier.apply(profile: profile, toXrayJSON: content)
         }
-        store.selectedCore = .xray
         guard let cfg = store.create(name: built.name, type: .xray, content: content) else {
             throw NSError(domain: "DeepLinkCenter", code: -10, userInfo: [
                 NSLocalizedDescriptionKey: store.storeError
@@ -197,7 +199,6 @@ final class DeepLinkCenter: ObservableObject {
                 ?? store.configurations.first(where: { $0.coreType == .xray }) else { return }
         let updated = try HappRoutingApplier.apply(profile: profile, toXrayJSON: active.content)
         store.update(active, content: updated)
-        store.selectedCore = .xray
         store.setActive(active)
     }
 

@@ -2,22 +2,25 @@
 //  HomeView.swift
 //  DecoderSec
 //
-//  代理首页 — Shadowrocket 式分组：当前节点 + 开关 / 全局路由 /
-//  连通性测试，节点按订阅与本地分组。旧仪表盘卡整页移除。
+//  代理首页 — Shadowrocket 式分组。白底黑字、透明玻璃卡、紧凑排版。
+//  第一行开关+当前节点，第二行点进全局路由/内核，第三行链接测试，
+//  下面按订阅/本地分组。左上扫码，右上 + 推入添加页（不弹窗菜单）。
 //
 
+import AVFoundation
 import Network
 import NetworkExtension
 import SwiftUI
 import Combine
 import UniformTypeIdentifiers
 
-// MARK: - Node / group model (parsed from stored configurations)
+// MARK: - Node / group model
 
 private struct SRNode: Identifiable, Hashable {
     var configID: UUID
     var configName: String
-    var core: CoreType
+    var storedCore: CoreType
+    var isLocal: Bool
     var tag: String
     var name: String
     var proto: String?
@@ -31,7 +34,9 @@ private struct SRNode: Identifiable, Hashable {
     var subtitle: String {
         var parts: [String] = []
         if let proto, !proto.isEmpty { parts.append(proto.uppercased()) }
-        if let transport, !transport.isEmpty { parts.append(transport.uppercased()) }
+        if let transport, !transport.isEmpty, transport.lowercased() != "tcp" {
+            parts.append(transport.uppercased())
+        }
         if udp { parts.append("UDP") }
         return parts.isEmpty ? "—" : parts.joined(separator: " / ")
     }
@@ -41,7 +46,6 @@ private struct SRGroup: Identifiable, Hashable {
     var id: String
     var title: String
     var configID: UUID?
-    var core: CoreType?
     var isLocal: Bool
     var sourceHost: String?
     var nodes: [SRNode]
@@ -51,6 +55,11 @@ private enum LatencyState: Equatable {
     case testing
     case ms(Int)
     case timeout
+}
+
+private enum LatencyMethod: String {
+    case core = "核心测速"
+    case entryTCP = "入口TCP"
 }
 
 // MARK: - Home
@@ -64,16 +73,18 @@ struct HomeView: View {
     @State private var groups: [SRGroup] = []
     @State private var collapsed: Set<String> = []
     @State private var latencies: [String: LatencyState] = [:]
+    @State private var latencyMethod: LatencyMethod?
     @State private var testingAll = false
     @State private var switching = false
     @State private var refreshingGroups: Set<String> = []
-    @State private var showSubscribe = false
-    @State private var showConfigurations = false
+    @State private var showAddPage = false
+    @State private var showScanner = false
     @State private var showRouting = false
-    @State private var fileImporting = false
     @State private var importErrorMessage: String?
     @State private var infoNode: SRNode?
     @State private var infoGroup: SRGroup?
+    @State private var editingNode: SRNode?
+    @State private var deletingNode: SRNode?
 
     private var allNodes: [SRNode] { groups.flatMap(\.nodes) }
 
@@ -82,7 +93,13 @@ struct HomeView: View {
         let nodes = allNodes.filter { $0.configID == active.id }
         guard !nodes.isEmpty else { return nil }
         let tag = XrayNodeSelection.selectedTag(for: active.id)
-        return nodes.first(where: { $0.tag == tag }) ?? nodes.first
+        return nodes.first(where: { $0.tag == tag || $0.name == tag }) ?? nodes.first
+    }
+
+    /// Kernel shown on page 1: the one actually handed to the tunnel
+    /// while connected, otherwise the user's explicit choice.
+    private var displayCore: CoreType {
+        tunnel.status.isActive ? tunnel.runtimeCore : store.selectedCore
     }
 
     private var configSignature: String {
@@ -94,22 +111,20 @@ struct HomeView: View {
     var body: some View {
         NavigationView {
             ZStack {
-                background
+                Color.white.ignoresSafeArea()
                 VStack(spacing: 0) {
                     header
                     ScrollView {
-                        VStack(spacing: 18) {
+                        VStack(spacing: 14) {
                             topCard
                             ForEach(groups) { group in
                                 groupCard(group)
                             }
-                            if allNodes.isEmpty {
-                                emptyGuide
-                            }
                         }
-                        .padding(.horizontal, 18)
-                        .padding(.top, 6)
-                        .padding(.bottom, 110)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
+                        // Floating tab bar must never cover the last row.
+                        .padding(.bottom, 150)
                     }
                 }
             }
@@ -124,20 +139,33 @@ struct HomeView: View {
             } message: { message in
                 Text(message)
             }
-            .sheet(isPresented: $showSubscribe) { SubscribeSheet() }
-            .sheet(isPresented: $showConfigurations) {
-                NavigationView { ConfigurationsView() }
-                    .navigationViewStyle(.stack)
+            .confirmationDialog(
+                "删除本地节点？",
+                isPresented: deleteBinding,
+                presenting: deletingNode
+            ) { node in
+                Button("删除", role: .destructive) { deleteLocalNode(node) }
+                Button("取消", role: .cancel) { deletingNode = nil }
+            } message: { node in
+                Text(displayName(of: node))
+            }
+            .fullScreenCover(isPresented: $showAddPage) {
+                AddNodePage(onSaved: { rebuildGroups() })
+                    .environmentObject(store)
+                    .environmentObject(routing)
+            }
+            .fullScreenCover(isPresented: $showScanner) {
+                QRScannerPage { scanned in
+                    showScanner = false
+                    handleScanned(scanned)
+                }
             }
             .sheet(isPresented: $showRouting) { routingSheet }
             .sheet(item: $infoNode) { node in nodeInfoSheet(node) }
             .sheet(item: $infoGroup) { group in groupInfoSheet(group) }
-            .fileImporter(
-                isPresented: $fileImporting,
-                allowedContentTypes: [.json, .yaml, .text, .data, .item],
-                allowsMultipleSelection: false
-            ) { result in
-                handleFileImport(result)
+            .sheet(item: $editingNode) { node in
+                LocalNodeEditSheet(node: node) { rebuildGroups() }
+                    .environmentObject(store)
             }
             .onAppear {
                 collapsed = Set(UserDefaults.standard.stringArray(forKey: "decoder.home.collapsedGroups") ?? [])
@@ -148,78 +176,56 @@ struct HomeView: View {
         .navigationViewStyle(.stack)
     }
 
-    // MARK: Background / header
-
-    private var background: some View {
-        Color.white.ignoresSafeArea()
-    }
+    // MARK: Header (scan / title / add page)
 
     private var header: some View {
-        // 正常安全区内排版：标题与按钮和状态栏/灵动岛留出空隙，
-        // 滚动内容在 header 下方，不顶状态栏。
         HStack(spacing: 12) {
-            Button {
-                fileImporting = true
-            } label: {
-                Image(systemName: "square.and.arrow.down")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Brand.Color.primaryText)
+            Button { showScanner = true } label: {
+                Image(systemName: "qrcode.viewfinder")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(Color.black)
                     .frame(width: 44, height: 44)
                     .glassCircle()
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("导入文件")
+            .accessibilityLabel("扫码添加")
 
             Spacer()
 
             Text("代理")
-                .font(.system(size: 20, weight: .bold, design: .rounded))
-                .foregroundStyle(Brand.Color.primaryText)
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Color.black)
 
             Spacer()
 
-            Menu {
-                Button { showSubscribe = true } label: {
-                    Label("添加订阅", systemImage: "link")
-                }
-                Button { fileImporting = true } label: {
-                    Label("导入文件", systemImage: "doc")
-                }
-                Button { showConfigurations = true } label: {
-                    Label("配置管理", systemImage: "folder")
-                }
-            } label: {
+            Button { showAddPage = true } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(Brand.Color.primaryText)
+                    .foregroundStyle(Color.black)
                     .frame(width: 44, height: 44)
                     .glassCircle()
             }
-            .accessibilityLabel("添加")
+            .buttonStyle(.plain)
+            .accessibilityLabel("添加节点")
         }
         .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
     }
 
-    // MARK: Top card (current node / routing / latency test)
+    // MARK: Top card
 
     private var topCard: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Image(systemName: "paperplane.fill")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Brand.Color.neon)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(currentNode.map { displayName(of: $0) } ?? store.active?.name ?? "未选择节点")
-                        .font(Brand.Font.callout(16))
-                        .foregroundStyle(Brand.Color.primaryText)
-                        .lineLimit(1)
-                    Text(statusText)
-                        .font(Brand.Font.mono(11))
-                        .foregroundStyle(Brand.Color.secondaryText)
-                }
+                    .frame(width: 24)
+                Text(currentNode.map { displayName(of: $0) } ?? "未选择节点")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.black)
+                    .lineLimit(1)
                 Spacer(minLength: 8)
                 if tunnel.status.isTransitioning || switching {
                     ProgressView().tint(Brand.Color.neon)
@@ -229,30 +235,30 @@ struct HomeView: View {
                     .tint(Brand.Color.neon)
                     .disabled(!tunnel.isReady || store.active == nil || switching)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 16)
+            .frame(minHeight: 56)
+            .padding(.horizontal, 14)
 
             rowDivider
 
             Button { showRouting = true } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     Image(systemName: "arrow.triangle.branch")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Brand.Color.neon)
-                        .frame(width: 28)
+                        .frame(width: 24)
                     Text("全局路由")
-                        .font(Brand.Font.callout(16))
-                        .foregroundStyle(Brand.Color.primaryText)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.black)
                     Spacer()
-                    Text("\(modeStore.mode.label) · \(store.selectedCore.displayName)")
-                        .font(Brand.Font.callout(14))
+                    Text("\(modeStore.mode.label) · \(displayCore.displayName)")
+                        .font(.system(size: 15))
                         .foregroundStyle(Brand.Color.secondaryText)
                     Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Brand.Color.secondaryText)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 16)
+                .frame(minHeight: 54)
+                .padding(.horizontal, 14)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -260,50 +266,62 @@ struct HomeView: View {
             rowDivider
 
             Button { testAllNodes() } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     Image(systemName: "speedometer")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Brand.Color.neon)
-                        .frame(width: 28)
-                    Text("连通性测试")
-                        .font(Brand.Font.callout(16))
-                        .foregroundStyle(Brand.Color.primaryText)
+                        .frame(width: 24)
+                    Text("链接测试")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.black)
                     Spacer()
                     if testingAll {
+                        Text(testingProgress)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Brand.Color.secondaryText)
                         ProgressView().tint(Brand.Color.neon)
                     } else if let summary = latencySummary {
                         Text(summary)
-                            .font(Brand.Font.mono(12, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Brand.Color.secondaryText)
                     }
                     Text("T")
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundStyle(Brand.Color.primaryText)
-                        .frame(width: 28, height: 28)
-                        .overlay(Circle().stroke(Brand.Color.hairline, lineWidth: 1.2))
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.black)
+                        .frame(width: 26, height: 26)
+                        .overlay(Circle().stroke(Color.black.opacity(0.18), lineWidth: 1))
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 16)
+                .frame(minHeight: 54)
+                .padding(.horizontal, 14)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(testingAll || allNodes.isEmpty)
         }
-        .brandPanel(cornerRadius: 28)
+        .glassCard(cornerRadius: 20)
     }
 
     private var rowDivider: some View {
         Divider()
-            .background(Brand.Color.hairline.opacity(0.5))
-            .padding(.leading, 56)
-            .padding(.trailing, 16)
+            .background(Color.black.opacity(0.08))
+            .padding(.leading, 48)
+            .padding(.trailing, 14)
     }
 
+    /// Summary counts only nodes currently displayed (deduped), so it
+    /// can never disagree with the rows.
     private var latencySummary: String? {
-        let done = latencies.values.filter { $0 != .testing }
+        let ids = Set(allNodes.map(\.id))
+        let done = latencies.filter { ids.contains($0.key) && $0.value != .testing }
         guard !done.isEmpty else { return nil }
-        let ok = done.filter { if case .ms = $0 { return true }; return false }.count
-        return "\(ok)/\(done.count) 通"
+        let ok = done.values.filter { if case .ms = $0 { return true }; return false }.count
+        return "\(latencyMethod?.rawValue ?? "") \(ok)/\(done.count) 通"
+    }
+
+    private var testingProgress: String {
+        let ids = Set(allNodes.map(\.id))
+        let done = latencies.filter { ids.contains($0.key) && $0.value != .testing }.count
+        return "\(done)/\(ids.count)"
     }
 
     private var connectionBinding: Binding<Bool> {
@@ -311,27 +329,14 @@ struct HomeView: View {
             get: { tunnel.status.isActive },
             set: { on in
                 guard let active = store.active else {
-                    if on { showSubscribe = true }
+                    if on { showAddPage = true }
                     return
                 }
                 Task { @MainActor in
-                    await tunnel.setEnabled(on, configuration: active)
+                    await tunnel.setEnabled(on, configuration: active, coreType: store.selectedCore)
                 }
             }
         )
-    }
-
-    private var statusText: String {
-        if !tunnel.isReady { return "加载中" }
-        switch tunnel.status {
-        case .connected: return "已连接"
-        case .connecting: return "连接中…"
-        case .disconnecting: return "断开中…"
-        case .reasserting: return "重连中…"
-        case .disconnected: return "未连接"
-        case .invalid: return "未配置"
-        @unknown default: return "未知"
-        }
     }
 
     // MARK: Groups
@@ -339,41 +344,33 @@ struct HomeView: View {
     private func groupCard(_ group: SRGroup) -> some View {
         let isCollapsed = collapsed.contains(group.id)
         return VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Button {
-                    toggleCollapsed(group.id)
-                } label: {
-                    HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Button { toggleCollapsed(group.id) } label: {
+                    HStack(spacing: 6) {
                         Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(Brand.Color.secondaryText)
-                            .frame(width: 20)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(group.title)
-                                .font(Brand.Font.callout(17))
-                                .foregroundStyle(Brand.Color.primaryText)
-                                .lineLimit(1)
-                            Text(groupSubtitle(group))
-                                .font(Brand.Font.mono(10))
-                                .foregroundStyle(Brand.Color.secondaryText)
-                                .lineLimit(1)
-                        }
+                            .frame(width: 18)
+                        Text(group.title)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Color.black)
+                            .lineLimit(1)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
 
                 if !group.isLocal, let configID = group.configID {
                     if refreshingGroups.contains(group.id) {
-                        ProgressView().tint(Brand.Color.neon).frame(width: 36, height: 36)
+                        ProgressView().tint(Brand.Color.neon).frame(width: 32, height: 32)
                     } else {
                         Button { refreshGroup(group, configID: configID) } label: {
                             Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Brand.Color.primaryText)
-                                .frame(width: 36, height: 36)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Color.black)
+                                .frame(width: 32, height: 32)
                                 .glassCircle()
                         }
                         .buttonStyle(.plain)
@@ -382,226 +379,200 @@ struct HomeView: View {
                 }
                 Button { infoGroup = group } label: {
                     Image(systemName: "info.circle")
-                        .font(.system(size: 19))
+                        .font(.system(size: 20))
                         .foregroundStyle(Brand.Color.secondaryText)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 32, height: 32)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("分组信息")
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 15)
+            .frame(minHeight: 52)
+            .padding(.horizontal, 12)
 
             if !isCollapsed {
-                if group.nodes.isEmpty {
-                    Divider().background(Brand.Color.hairline.opacity(0.5))
-                        .padding(.leading, 44).padding(.trailing, 16)
-                    HStack(spacing: 10) {
-                        Text(group.isLocal ? "暂无本地节点" : "暂无节点，点刷新更新订阅")
-                            .font(Brand.Font.callout(14))
-                            .foregroundStyle(Brand.Color.secondaryText)
-                        Spacer()
-                        if group.isLocal {
-                            Button("添加订阅") { showSubscribe = true }
-                                .font(Brand.Font.callout(14))
-                                .foregroundStyle(Brand.Color.neon)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 15)
-                } else {
-                    ForEach(group.nodes) { node in
-                        Divider().background(Brand.Color.hairline.opacity(0.5))
-                            .padding(.leading, 44).padding(.trailing, 16)
-                        nodeRow(node)
-                    }
+                ForEach(group.nodes) { node in
+                    Divider().background(Color.black.opacity(0.08))
+                        .padding(.leading, 48).padding(.trailing, 12)
+                    nodeRow(node)
                 }
             }
         }
-        .brandPanel(cornerRadius: 28)
-        .animation(.easeInOut(duration: 0.22), value: isCollapsed)
+        .glassCard(cornerRadius: 20)
+        .animation(.easeInOut(duration: 0.2), value: isCollapsed)
     }
 
-    private func groupSubtitle(_ group: SRGroup) -> String {
-        var parts: [String] = []
-        if let core = group.core { parts.append(core.displayName) }
-        parts.append("\(group.nodes.count) 个节点")
-        if let host = group.sourceHost { parts.append(host) }
-        return parts.joined(separator: " · ")
-    }
 
     private func nodeRow(_ node: SRNode) -> some View {
         let selected = currentNode?.id == node.id
-        return HStack(spacing: 10) {
+        return HStack(spacing: 8) {
             Circle()
                 .fill(selected ? Brand.Color.neon : Color.clear)
-                .frame(width: 8, height: 8)
+                .frame(width: 7, height: 7)
             flagView(for: node)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(displayName(of: node))
-                    .font(Brand.Font.callout(15))
-                    .foregroundStyle(Brand.Color.primaryText)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.black)
                     .lineLimit(1)
                 Text(node.subtitle)
-                    .font(Brand.Font.mono(10))
+                    .font(.system(size: 13))
                     .foregroundStyle(Brand.Color.secondaryText)
                     .lineLimit(1)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
             latencyView(node)
             Button { infoNode = node } label: {
                 Image(systemName: "info.circle")
-                    .font(.system(size: 18))
+                    .font(.system(size: 20))
                     .foregroundStyle(Brand.Color.secondaryText)
-                    .frame(width: 34, height: 40)
+                    .frame(width: 30, height: 40)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("节点信息")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(
-            selected ? Brand.Color.neon.opacity(0.13) : Color.clear,
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
-        .padding(.horizontal, 6)
+        .frame(minHeight: 64)
+        .padding(.horizontal, 12)
+        .background {
+            if selected {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.clear)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Brand.Color.neon.opacity(0.45), lineWidth: 1)
+                    )
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 3)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { select(node) }
+        .contextMenu {
+            if node.isLocal {
+                Button { editingNode = node } label: {
+                    Label("编辑本地节点", systemImage: "pencil")
+                }
+                Button(role: .destructive) { deletingNode = node } label: {
+                    Label("删除本地节点", systemImage: "trash")
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private func latencyView(_ node: SRNode) -> some View {
         switch latencies[node.id] {
         case .testing:
-            ProgressView().tint(Brand.Color.neon).frame(width: 44)
+            ProgressView().tint(Brand.Color.neon).frame(width: 42)
         case .ms(let value):
             Text("\(value)ms")
-                .font(Brand.Font.mono(12, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(value < 150 ? Color.green : (value < 400 ? Color.orange : Brand.Color.danger))
-                .frame(minWidth: 44, alignment: .trailing)
+                .frame(minWidth: 42, alignment: .trailing)
         case .timeout:
             Text("超时")
-                .font(Brand.Font.callout(12))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Brand.Color.danger)
-                .frame(minWidth: 44, alignment: .trailing)
+                .frame(minWidth: 42, alignment: .trailing)
         case nil:
             Text("—")
-                .font(Brand.Font.mono(12))
+                .font(.system(size: 13))
                 .foregroundStyle(Brand.Color.secondaryText)
-                .frame(minWidth: 44, alignment: .trailing)
+                .frame(minWidth: 42, alignment: .trailing)
         }
     }
 
     private func flagView(for node: SRNode) -> some View {
         ZStack {
-            Circle().fill(.ultraThinMaterial)
-            Circle().strokeBorder(.white.opacity(0.55), lineWidth: 0.8)
+            Circle().fill(Color.clear)
+                .overlay(Circle().strokeBorder(Color.black.opacity(0.10), lineWidth: 0.8))
             if let flag = flagEmoji(for: node.name) {
-                Text(flag).font(.system(size: 19))
+                Text(flag).font(.system(size: 17))
             } else {
                 Image(systemName: "globe")
-                    .font(.system(size: 16))
+                    .font(.system(size: 15))
                     .foregroundStyle(Brand.Color.secondaryText)
             }
         }
-        .frame(width: 36, height: 36)
+        .frame(width: 32, height: 32)
     }
 
-    private var emptyGuide: some View {
-        VStack(spacing: 12) {
-            Text("还没有节点")
-                .font(Brand.Font.callout(16))
-                .foregroundStyle(Brand.Color.primaryText)
-            Text("导入订阅链接后，节点会按分组显示在这里。")
-                .font(Brand.Font.body(14))
-                .foregroundStyle(Brand.Color.secondaryText)
-                .multilineTextAlignment(.center)
-            Button { showSubscribe = true } label: {
-                Text("添加订阅")
-                    .font(Brand.Font.callout(15))
-                    .foregroundStyle(Brand.Color.primaryText)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 11)
-                    .glassCapsule()
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity)
-        .brandPanel(cornerRadius: 28)
-    }
-
-    // MARK: Sheets
+    // MARK: Routing / kernel sheet (grouped list, compact)
 
     private var routingSheet: some View {
         NavigationView {
-            VStack(spacing: 10) {
-                ForEach(ProxyMode.allCases) { mode in
-                    Button {
-                        applyMode(mode)
-                    } label: {
-                        HStack {
-                            Text(mode.label)
-                                .font(Brand.Font.callout(16))
-                                .foregroundStyle(Brand.Color.primaryText)
-                            Spacer()
-                            if modeStore.mode == mode {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(Brand.Color.neon)
-                            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    sheetSection(title: "全局路由") {
+                        ForEach(Array(ProxyMode.allCases.enumerated()), id: \.element.id) { index, mode in
+                            if index > 0 { sheetDivider }
+                            sheetRow(
+                                title: mode.label,
+                                selected: modeStore.mode == mode
+                            ) { applyMode(mode) }
                         }
-                        .padding(16)
-                        .brandPanel(cornerRadius: 18)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                }
-                Text("内核")
-                    .font(Brand.Font.callout(14))
-                    .foregroundStyle(Brand.Color.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 10)
-                ForEach(CoreType.allCases) { core in
-                    Button {
-                        applyCore(core)
-                    } label: {
-                        HStack {
-                            Text(core.displayName)
-                                .font(Brand.Font.callout(16))
-                                .foregroundStyle(Brand.Color.primaryText)
-                            Spacer()
-                            if store.selectedCore == core {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(Brand.Color.neon)
-                            }
+                    sheetSection(title: "内核") {
+                        ForEach(Array(CoreType.allCases.enumerated()), id: \.element) { index, core in
+                            if index > 0 { sheetDivider }
+                            sheetRow(
+                                title: core.displayName,
+                                selected: store.selectedCore == core
+                            ) { applyCore(core) }
                         }
-                        .padding(16)
-                        .brandPanel(cornerRadius: 18)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
                 }
-                Text("规则走分流，全局全部走节点，直连全部直连。已连接时切换路由或内核会自动重连生效。")
-                    .font(Brand.Font.body(13))
-                    .foregroundStyle(Brand.Color.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 6)
-                Spacer()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 16)
             }
-            .padding(20)
-            .background(Brand.Color.void.ignoresSafeArea())
+            .background(Color.white.ignoresSafeArea())
             .navigationTitle("全局路由与内核")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { showRouting = false }
                 }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { showRouting = false }
+                }
             }
         }
         .navigationViewStyle(.stack)
         .presentationDetentsIfAvailable()
+    }
+
+    private func sheetSection<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Brand.Color.secondaryText)
+                .padding(.leading, 4)
+            VStack(spacing: 0) { content() }
+                .glassCard(cornerRadius: 16)
+        }
+    }
+
+    private var sheetDivider: some View {
+        Divider().background(Color.black.opacity(0.08)).padding(.leading, 14)
+    }
+
+    private func sheetRow(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Text(title)
+                    .font(.system(size: 17))
+                    .foregroundStyle(Color.black)
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Brand.Color.neon)
+                }
+            }
+            .frame(minHeight: 50)
+            .padding(.horizontal, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func nodeInfoSheet(_ node: SRNode) -> some View {
@@ -611,27 +582,51 @@ struct HomeView: View {
                 infoRow("协议", node.subtitle)
                 infoRow("地址", node.address ?? "—")
                 infoRow("端口", node.port.map(String.init) ?? "—")
-                infoRow("所属配置", node.configName)
-                infoRow("内核", node.core.displayName)
                 infoRow("延迟", latencyText(node))
                 Button {
                     infoNode = nil
                     select(node)
                 } label: {
                     Text(currentNode?.id == node.id ? "当前节点" : "设为当前节点")
-                        .font(Brand.Font.callout(15))
-                        .foregroundStyle(Brand.Color.primaryText)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 15)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.black)
+                        .frame(maxWidth: .infinity, minHeight: 50)
                         .glassCapsule()
                 }
                 .buttonStyle(.plain)
                 .disabled(currentNode?.id == node.id)
-                .padding(.top, 18)
+                .padding(.top, 16)
+                if node.isLocal {
+                    HStack(spacing: 12) {
+                        Button {
+                            infoNode = nil
+                            editingNode = node
+                        } label: {
+                            Text("编辑")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Color.black)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .glassCapsule()
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            infoNode = nil
+                            deletingNode = node
+                        } label: {
+                            Text("删除")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Brand.Color.danger)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .glassCapsule()
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.top, 10)
+                }
                 Spacer()
             }
-            .padding(20)
-            .background(Brand.Color.void.ignoresSafeArea())
+            .padding(16)
+            .background(Color.white.ignoresSafeArea())
             .navigationTitle("节点信息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -648,40 +643,25 @@ struct HomeView: View {
         NavigationView {
             VStack(alignment: .leading, spacing: 0) {
                 infoRow("分组", group.title)
-                infoRow("类型", group.isLocal ? "本地节点" : "订阅")
-                if let core = group.core { infoRow("内核", core.displayName) }
                 infoRow("节点数", "\(group.nodes.count)")
-                if let host = group.sourceHost { infoRow("订阅来源", host) }
                 if !group.isLocal, let configID = group.configID {
                     Button {
                         infoGroup = nil
                         refreshGroup(group, configID: configID)
                     } label: {
                         Text("刷新订阅")
-                            .font(Brand.Font.callout(15))
-                            .foregroundStyle(Brand.Color.primaryText)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 15)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color.black)
+                            .frame(maxWidth: .infinity, minHeight: 50)
                             .glassCapsule()
                     }
                     .buttonStyle(.plain)
-                    .padding(.top, 18)
+                    .padding(.top, 16)
                 }
-                Button {
-                    infoGroup = nil
-                    showConfigurations = true
-                } label: {
-                    Text("配置管理")
-                        .font(Brand.Font.callout(15))
-                        .foregroundStyle(Brand.Color.neon)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                }
-                .buttonStyle(.plain)
                 Spacer()
             }
-            .padding(20)
-            .background(Brand.Color.void.ignoresSafeArea())
+            .padding(16)
+            .background(Color.white.ignoresSafeArea())
             .navigationTitle("分组信息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -695,17 +675,17 @@ struct HomeView: View {
     }
 
     private func infoRow(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(alignment: .top, spacing: 14) {
             Text(title)
-                .font(Brand.Font.callout(14))
+                .font(.system(size: 14))
                 .foregroundStyle(Brand.Color.secondaryText)
-                .frame(width: 76, alignment: .leading)
+                .frame(width: 72, alignment: .leading)
             Text(value)
-                .font(Brand.Font.callout(14))
-                .foregroundStyle(Brand.Color.primaryText)
+                .font(.system(size: 15))
+                .foregroundStyle(Color.black)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 
     private func latencyText(_ node: SRNode) -> String {
@@ -727,19 +707,21 @@ struct HomeView: View {
     private func select(_ node: SRNode) {
         guard !switching, currentNode?.id != node.id else { return }
         guard let config = store.configurations.first(where: { $0.id == node.configID }) else { return }
+        // Picking a node never changes the user's chosen core.
+        let core = store.selectedCore
         let wasActive = tunnel.status.isActive
         Task { @MainActor in
             switching = true
             defer { switching = false }
             if wasActive {
-                await tunnel.setEnabled(false, configuration: store.active)
+                await tunnel.setEnabled(false, configuration: store.active, coreType: core)
                 await tunnel.waitForTerminalStatus()
             }
-            store.selectedCore = node.core
             store.setActive(config)
             XrayNodeSelection.setSelectedTag(node.tag, for: node.configID)
+            rebuildGroups()
             if wasActive {
-                await tunnel.setEnabled(true, configuration: config)
+                await tunnel.setEnabled(true, configuration: config, coreType: core)
             }
         }
     }
@@ -751,9 +733,9 @@ struct HomeView: View {
         Task { @MainActor in
             switching = true
             defer { switching = false }
-            await tunnel.setEnabled(false, configuration: active)
+            await tunnel.setEnabled(false, configuration: active, coreType: store.selectedCore)
             await tunnel.waitForTerminalStatus()
-            await tunnel.setEnabled(true, configuration: active)
+            await tunnel.setEnabled(true, configuration: active, coreType: store.selectedCore)
         }
     }
 
@@ -764,31 +746,83 @@ struct HomeView: View {
             switching = true
             defer { switching = false }
             if wasActive {
-                await tunnel.setEnabled(false, configuration: store.active)
+                await tunnel.setEnabled(false, configuration: store.active, coreType: tunnel.runtimeCore)
                 await tunnel.waitForTerminalStatus()
             }
             store.selectedCore = core
             if wasActive, let active = store.active {
-                await tunnel.setEnabled(true, configuration: active)
+                await tunnel.setEnabled(true, configuration: active, coreType: core)
             }
         }
     }
 
+    private func deleteLocalNode(_ node: SRNode) {
+        deletingNode = nil
+        guard let config = store.configurations.first(where: { $0.id == node.configID }) else { return }
+        let remaining = Self.removingNode(tag: node.tag, from: config.content)
+        if let remaining {
+            store.update(config, content: remaining)
+        } else {
+            store.delete(config)
+        }
+        latencies.removeValue(forKey: node.id)
+        rebuildGroups()
+    }
+
+    static func removingNode(tag: String, from content: String) -> String? {
+        guard let data = content.data(using: .utf8),
+              var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var outbounds = root["outbounds"] as? [[String: Any]] else {
+            return nil
+        }
+        outbounds.removeAll { ($0["tag"] as? String) == tag }
+        let proxies = outbounds.filter { ob in
+            let proto = ((ob["protocol"] as? String) ?? (ob["type"] as? String) ?? "").lowercased()
+            return !["freedom", "blackhole", "direct", "block", "dns", "selector", "urltest"].contains(proto)
+        }
+        guard !proxies.isEmpty else { return nil }
+        root["outbounds"] = outbounds
+        guard let out = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]) else {
+            return nil
+        }
+        return String(data: out, encoding: .utf8)
+    }
+
+    // MARK: Latency test
+    //
+    // Connected sing-box/mihomo: core Clash delay API, which sends a
+    // real HTTP request through each outbound. Otherwise entry TCP
+    // only, labelled as such, with VPN interfaces prohibited so the
+    // test cannot loop into the current tunnel.
+
     private func testAllNodes() {
-        let targets = allNodes.filter { $0.address != nil && $0.port != nil }
+        let targets = allNodes
         guard !targets.isEmpty, !testingAll else { return }
         testingAll = true
+        latencies = [:]
+        let useCoreAPI = tunnel.status == .connected
+            && (tunnel.runtimeCore == .singbox || tunnel.runtimeCore == .mihomo)
+            && store.active != nil
+        latencyMethod = useCoreAPI ? .core : .entryTCP
         for node in targets { latencies[node.id] = .testing }
+        let activeID = store.active?.id
         Task { @MainActor in
             defer { testingAll = false }
-            let chunkSize = 12
+            let chunkSize = 8
             var index = 0
             while index < targets.count {
                 let chunk = Array(targets[index..<min(index + chunkSize, targets.count)])
                 await withTaskGroup(of: (String, Int?).self) { group in
                     for node in chunk {
                         group.addTask {
-                            let ms = await Self.tcpLatency(host: node.address ?? "", port: node.port ?? 0)
+                            let ms: Int?
+                            if useCoreAPI, node.configID == activeID {
+                                ms = await Self.coreDelay(node: node)
+                            } else if let address = node.address, let port = node.port {
+                                ms = await Self.entryTCPLatency(host: address, port: port)
+                            } else {
+                                ms = nil
+                            }
                             return (node.id, ms)
                         }
                     }
@@ -801,13 +835,37 @@ struct HomeView: View {
         }
     }
 
-    private static func tcpLatency(host: String, port: Int) async -> Int? {
+    private static func coreDelay(node: SRNode) async -> Int? {
+        // sing-box selector outbounds are addressed by tag, mihomo by name.
+        let candidates = [node.tag, node.name]
+        for candidate in candidates {
+            let encoded = candidate.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? candidate
+            guard let url = URL(string: "http://127.0.0.1:9090/proxies/\(encoded)/delay?url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204&timeout=5000") else {
+                continue
+            }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 6
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            if let (data, response) = try? await URLSession.shared.data(for: request),
+               let http = response as? HTTPURLResponse, http.statusCode == 200,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let delay = (json["delay"] as? NSNumber)?.intValue, delay > 0 {
+                return delay
+            }
+        }
+        return nil
+    }
+
+    private static func entryTCPLatency(host: String, port: Int) async -> Int? {
         guard !host.isEmpty, port > 0, port <= 65535,
               let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) else { return nil }
         let start = Date()
         return await withCheckedContinuation { continuation in
             let box = ResumeBox(continuation)
-            let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
+            let parameters = NWParameters.tcp
+            // Never test through our own VPN interface.
+            parameters.prohibitedInterfaceTypes = [.other]
+            let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
             let queue = DispatchQueue(label: "decoder.latency", qos: .userInitiated)
             connection.stateUpdateHandler = { state in
                 switch state {
@@ -815,7 +873,7 @@ struct HomeView: View {
                     let ms = max(1, Int(Date().timeIntervalSince(start) * 1000))
                     connection.cancel()
                     box.resume(ms)
-                case .failed, .waiting:
+                case .failed, .cancelled:
                     connection.cancel()
                     box.resume(nil)
                 default:
@@ -870,23 +928,20 @@ struct HomeView: View {
         return (try? HappRoutingApplier.apply(profile: profile, toXrayJSON: content)) ?? content
     }
 
-    private func handleFileImport(_ result: Result<[URL], Error>) {
-        let core = store.selectedCore
-        switch result {
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    private func handleScanned(_ scanned: String) {
+        let trimmed = scanned.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        Task { @MainActor in
             do {
-                let content = try String(contentsOf: url, encoding: .utf8)
-                let name = url.deletingPathExtension().lastPathComponent
-                store.create(name: name.isEmpty ? "导入配置" : name, type: core, content: content)
+                try await NodeImportService.importText(
+                    trimmed,
+                    store: store,
+                    routing: routing
+                )
                 rebuildGroups()
             } catch {
-                importErrorMessage = "读取失败：\(error.localizedDescription)"
+                importErrorMessage = error.localizedDescription
             }
-        case .failure(let err):
-            importErrorMessage = err.localizedDescription
         }
     }
 
@@ -904,41 +959,84 @@ struct HomeView: View {
         )
     }
 
-    // MARK: Group building / parsing
+    private var deleteBinding: Binding<Bool> {
+        Binding(
+            get: { deletingNode != nil },
+            set: { if !$0 { deletingNode = nil } }
+        )
+    }
+
+    // MARK: Group building
+    //
+    // Local nodes come from real stored configurations without a
+    // subscription URL (added via + page / scan / import). The local
+    // group is hidden entirely when empty. Duplicate subscriptions
+    // (same URL + stored core) display and test only once; the stored
+    // duplicates themselves are not deleted.
 
     private func rebuildGroups() {
         var localNodes: [SRNode] = []
         var subscriptionGroups: [SRGroup] = []
-        for config in store.configurations {
+        var seenSubscriptionKeys: Set<String> = []
+
+        // Active profile first so dedupe keeps the one in use.
+        let ordered = store.configurations.sorted { a, b in
+            if a.id == store.active?.id { return true }
+            if b.id == store.active?.id { return false }
+            return a.updatedAt > b.updatedAt
+        }
+
+        for config in ordered {
             let nodes = Self.parseNodes(from: config)
-            if config.sourceURL != nil {
+            if let sourceURL = config.sourceURL, !sourceURL.isEmpty {
+                let key = "\(sourceURL)|\(config.coreType.rawValue)"
+                guard !seenSubscriptionKeys.contains(key) else { continue }
+                seenSubscriptionKeys.insert(key)
                 subscriptionGroups.append(SRGroup(
                     id: config.id.uuidString,
-                    title: config.name,
+                    title: Self.subscriptionTitle(config: config, nodes: nodes),
                     configID: config.id,
-                    core: config.coreType,
                     isLocal: false,
-                    sourceHost: config.sourceURL.flatMap { URL(string: $0)?.host },
+                    sourceHost: URL(string: sourceURL)?.host,
                     nodes: nodes
                 ))
             } else {
                 localNodes.append(contentsOf: nodes)
             }
         }
-        groups = [SRGroup(
-            id: "local",
-            title: "本地节点",
-            configID: nil,
-            core: nil,
-            isLocal: true,
-            sourceHost: nil,
-            nodes: localNodes
-        )] + subscriptionGroups
+
+        var result: [SRGroup] = []
+        if !localNodes.isEmpty {
+            result.append(SRGroup(
+                id: "local",
+                title: "本地节点",
+                configID: nil,
+                isLocal: true,
+                sourceHost: nil,
+                nodes: localNodes
+            ))
+        }
+        result.append(contentsOf: subscriptionGroups)
+        groups = result
+    }
+
+    private static func subscriptionTitle(config: Configuration, nodes: [SRNode]) -> String {
+        let name = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let firstNodeName = nodes.first?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let looksLikeURL = name.contains("://") || name.contains("/")
+        if !name.isEmpty, !looksLikeURL, name != firstNodeName {
+            return name
+        }
+        if let host = config.sourceURL.flatMap({ URL(string: $0)?.host }), !host.isEmpty {
+            return "订阅 · \(host)"
+        }
+        return "订阅"
     }
 
     private static func parseNodes(from config: Configuration) -> [SRNode] {
-        if config.coreType == .mihomo {
-            return parseMihomoNodes(from: config)
+        let isLocal = (config.sourceURL ?? "").isEmpty
+        if config.coreType == .mihomo || config.content.contains("proxies:") {
+            return parseMihomoNodes(from: config, isLocal: isLocal)
         }
         guard let data = config.content.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -974,13 +1072,18 @@ struct HomeView: View {
             let stream = item["streamSettings"] as? [String: Any]
             let transport = (stream?["network"] as? String)
                 ?? ((item["transport"] as? [String: Any])?["type"] as? String)
+            let user = (vnext?["users"] as? [[String: Any]])?.first
+            let packetEncoding = ((user?["packetEncoding"] as? String)
+                ?? (item["packet_encoding"] as? String) ?? "").lowercased()
             let udpProtos: Set<String> = ["hysteria2", "hy2", "hysteria", "tuic", "wireguard"]
-            let udp = (item["udp"] as? Bool) ?? udpProtos.contains(proto)
+            let udp = (item["udp"] as? Bool)
+                ?? (udpProtos.contains(proto) || ["xudp", "packetaddr"].contains(packetEncoding))
 
             return SRNode(
                 configID: config.id,
                 configName: config.name,
-                core: config.coreType,
+                storedCore: config.coreType,
+                isLocal: isLocal,
                 tag: tag,
                 name: name,
                 proto: proto.isEmpty ? nil : proto,
@@ -992,7 +1095,7 @@ struct HomeView: View {
         }
     }
 
-    private static func parseMihomoNodes(from config: Configuration) -> [SRNode] {
+    private static func parseMihomoNodes(from config: Configuration, isLocal: Bool) -> [SRNode] {
         var nodes: [SRNode] = []
         var inProxies = false
         var current: [String: String] = [:]
@@ -1003,7 +1106,8 @@ struct HomeView: View {
             nodes.append(SRNode(
                 configID: config.id,
                 configName: config.name,
-                core: config.coreType,
+                storedCore: config.coreType,
+                isLocal: isLocal,
                 tag: name,
                 name: name,
                 proto: proto,
@@ -1082,7 +1186,6 @@ struct HomeView: View {
 
     private func displayName(of node: SRNode) -> String {
         var name = node.name.trimmingCharacters(in: .whitespaces)
-        // 名字自带国旗时，行首圆圈已显示国旗，正文去掉重复旗帜。
         let scalars = Array(name.unicodeScalars)
         if scalars.count >= 2,
            (0x1F1E6...0x1F1FF).contains(scalars[0].value),
@@ -1135,7 +1238,56 @@ struct HomeView: View {
     }
 }
 
-// MARK: - Helpers
+// MARK: - Glass helpers (transparent on white, edge + light shadow)
+
+private extension View {
+    @ViewBuilder
+    func glassCard(cornerRadius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(iOS 26.0, *) {
+            self
+                .background { Color.clear.glassEffect(.clear, in: shape) }
+                .overlay(shape.strokeBorder(Color.black.opacity(0.09), lineWidth: 0.8))
+                .shadow(color: Color.black.opacity(0.04), radius: 8, x: 0, y: 2)
+        } else {
+            self
+                .background { shape.fill(Color.white.opacity(0.35)) }
+                .overlay(shape.strokeBorder(Color.black.opacity(0.09), lineWidth: 0.8))
+                .shadow(color: Color.black.opacity(0.04), radius: 8, x: 0, y: 2)
+        }
+    }
+
+    @ViewBuilder
+    func glassCircle() -> some View {
+        if #available(iOS 26.0, *) {
+            self.background { Color.clear.glassEffect(.clear.interactive(), in: Circle()) }
+                .overlay(Circle().strokeBorder(Color.black.opacity(0.09), lineWidth: 0.8))
+        } else {
+            self.background { Circle().fill(Color.white.opacity(0.35)) }
+                .overlay(Circle().strokeBorder(Color.black.opacity(0.09), lineWidth: 0.8))
+        }
+    }
+
+    @ViewBuilder
+    func glassCapsule() -> some View {
+        if #available(iOS 26.0, *) {
+            self.background { Color.clear.glassEffect(.clear.interactive(), in: Capsule()) }
+                .overlay(Capsule().strokeBorder(Color.black.opacity(0.09), lineWidth: 0.8))
+        } else {
+            self.background { Capsule().fill(Color.white.opacity(0.35)) }
+                .overlay(Capsule().strokeBorder(Color.black.opacity(0.09), lineWidth: 0.8))
+        }
+    }
+
+    @ViewBuilder
+    func presentationDetentsIfAvailable() -> some View {
+        if #available(iOS 16.0, *) {
+            self.presentationDetents([.medium, .large])
+        } else {
+            self
+        }
+    }
+}
 
 private final class ResumeBox {
     private let lock = NSLock()
@@ -1154,43 +1306,1070 @@ private final class ResumeBox {
     }
 }
 
-private extension View {
-    /// 全透明液态玻璃圆按钮（iOS 26 用系统 glassEffect interactive，
-    /// 旧系统退回 ultraThinMaterial）。
-    @ViewBuilder
-    func glassCircle() -> some View {
-        if #available(iOS 26.0, *) {
-            self.background {
-                Color.clear.glassEffect(.clear.interactive(), in: Circle())
+// MARK: - Import service (scan / add page / file import share this)
+
+enum NodeImportService {
+    struct SubscriptionOptions {
+        var udp: Bool = true
+        var allowInsecure: Bool = false
+        var tcpFastOpen: Bool = false
+        var maxCount: Int? = nil
+        var userAgent: String = ""
+        var password: String = ""
+        var filter: String = ""
+        var remark: String = ""
+    }
+
+    @MainActor
+    static func importText(_ raw: String, store: ConfigurationStore, routing: RoutingProfileStore) async throws {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw importError("内容为空") }
+
+        if let url = URL(string: trimmed), let scheme = url.scheme?.lowercased() {
+            if scheme == "http" || scheme == "https" {
+                try await importSubscription(urlString: trimmed, options: SubscriptionOptions(), store: store, routing: routing)
+                return
             }
-        } else {
-            self.background {
-                Circle().fill(.ultraThinMaterial)
-                    .overlay(Circle().strokeBorder(.white.opacity(0.55), lineWidth: 0.8))
+            if HappDeepLink.aliasSchemes.contains(scheme),
+               let action = HappDeepLink.parse(url) {
+                switch action {
+                case .addSubscription(let sub):
+                    try await importSubscription(urlString: sub.absoluteString, options: SubscriptionOptions(), store: store, routing: routing)
+                    return
+                case .importShareLink(let link):
+                    try importShareLinks([link], store: store, routing: routing)
+                    return
+                default:
+                    throw importError("这个二维码不是节点或订阅")
+                }
+            }
+            if HappDeepLink.shareSchemes.contains(scheme) || scheme == "anytls" || scheme == "hysteria" {
+                try importShareLinks([trimmed], store: store, routing: routing)
+                return
+            }
+        }
+
+        // Pasted / file content: JSON, YAML, or share-link lines.
+        if trimmed.hasPrefix("{") || trimmed.hasPrefix("[") || trimmed.contains("proxies:") {
+            let result = try SubscriptionImporter.parseBody(trimmed, fallbackName: "导入节点")
+            save(result: result, sourceURL: nil, options: SubscriptionOptions(), store: store, routing: routing)
+            return
+        }
+        let links = trimmed.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.contains("://") }
+        if !links.isEmpty {
+            try importShareLinks(links, store: store, routing: routing)
+            return
+        }
+        throw importError("无法识别这个内容")
+    }
+
+    @MainActor
+    static func importSubscription(urlString: String, options: SubscriptionOptions, store: ConfigurationStore, routing: RoutingProfileStore) async throws {
+        let url = try SubscriptionURLResolver.resolve(urlString)
+        let result = try await SubscriptionImporter.fetch(
+            from: url,
+            userAgent: options.userAgent.isEmpty ? nil : options.userAgent,
+            password: options.password.isEmpty ? nil : options.password
+        )
+        save(result: result, sourceURL: url.absoluteString, options: options, store: store, routing: routing)
+    }
+
+    @MainActor
+    private static func save(result: SubscriptionImporter.Result, sourceURL: String?, options: SubscriptionOptions, store: ConfigurationStore, routing: RoutingProfileStore) {
+        let core: CoreType = result.content.contains("proxies:")
+            ? .mihomo
+            : (store.selectedCore == .xray ? .xray : .singbox)
+        var content = applyOptions(options, to: result.content)
+        if core == .xray, routing.routingEnabled, let profile = routing.activeProfile {
+            content = (try? HappRoutingApplier.apply(profile: profile, toXrayJSON: content)) ?? content
+        }
+        let name = options.remark.isEmpty ? result.name : options.remark
+        if let cfg = store.create(name: name, type: core, content: content, sourceURL: sourceURL) {
+            store.setActive(cfg)
+        }
+        for extra in result.additionalConfigs {
+            var extraContent = applyOptions(options, to: extra.content)
+            if core == .xray, routing.routingEnabled, let profile = routing.activeProfile {
+                extraContent = (try? HappRoutingApplier.apply(profile: profile, toXrayJSON: extraContent)) ?? extraContent
+            }
+            _ = store.create(name: extra.name, type: core, content: extraContent, sourceURL: sourceURL)
+        }
+    }
+
+    @MainActor
+    static func importShareLinks(_ links: [String], store: ConfigurationStore, routing: RoutingProfileStore) throws {
+        let built = try ShareLinkToXray.xrayConfig(fromShareLinks: links)
+        var content = built.json
+        if routing.routingEnabled, let profile = routing.activeProfile {
+            content = (try? HappRoutingApplier.apply(profile: profile, toXrayJSON: content)) ?? content
+        }
+        // Local node: no sourceURL, appears in the local group.
+        if let cfg = store.create(name: built.name, type: .xray, content: content) {
+            store.setActive(cfg)
+        }
+    }
+
+    /// Apply add-page options to JSON configs: filter, cap, insecure,
+    /// TCP fast open, UDP packet encoding.
+    static func applyOptions(_ options: SubscriptionOptions, to content: String) -> String {
+        guard let data = content.data(using: .utf8),
+              var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var outbounds = root["outbounds"] as? [[String: Any]] else {
+            return content
+        }
+        let keywords = options.filter
+            .split(whereSeparator: { $0 == "," || $0 == "，" || $0 == " " })
+            .map { $0.lowercased() }
+            .filter { !$0.isEmpty }
+        let utility: Set<String> = ["freedom", "blackhole", "direct", "block", "dns", "selector", "urltest"]
+        var keptProxyCount = 0
+        outbounds = outbounds.compactMap { item in
+            var item = item
+            let proto = ((item["protocol"] as? String) ?? (item["type"] as? String) ?? "").lowercased()
+            if utility.contains(proto) { return item }
+            let name = ((item["remark"] as? String) ?? (item["tag"] as? String) ?? "").lowercased()
+            if !keywords.isEmpty, !keywords.contains(where: { name.contains($0) }) {
+                return nil
+            }
+            if let maxCount = options.maxCount, maxCount > 0, keptProxyCount >= maxCount {
+                return nil
+            }
+            keptProxyCount += 1
+            if options.allowInsecure {
+                if var stream = item["streamSettings"] as? [String: Any],
+                   var tls = stream["tlsSettings"] as? [String: Any] {
+                    tls["allowInsecure"] = true
+                    stream["tlsSettings"] = tls
+                    item["streamSettings"] = stream
+                }
+                if var tls = item["tls"] as? [String: Any] {
+                    tls["insecure"] = true
+                    item["tls"] = tls
+                }
+            }
+            if options.tcpFastOpen {
+                var stream = (item["streamSettings"] as? [String: Any]) ?? [:]
+                var sockopt = (stream["sockopt"] as? [String: Any]) ?? [:]
+                sockopt["tcpFastOpen"] = true
+                stream["sockopt"] = sockopt
+                item["streamSettings"] = stream
+            }
+            if options.udp, proto == "vless",
+               var settings = item["settings"] as? [String: Any],
+               var vnext = settings["vnext"] as? [[String: Any]],
+               var first = vnext.first,
+               var users = first["users"] as? [[String: Any]],
+               var user = users.first,
+               user["packetEncoding"] == nil {
+                user["packetEncoding"] = "xudp"
+                users[0] = user
+                first["users"] = users
+                vnext[0] = first
+                settings["vnext"] = vnext
+                item["settings"] = settings
+            }
+            return item
+        }
+        root["outbounds"] = outbounds
+        guard let out = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]) else {
+            return content
+        }
+        return String(data: out, encoding: .utf8) ?? content
+    }
+
+    static func importError(_ message: String) -> NSError {
+        NSError(domain: "NodeImport", code: -1, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+}
+
+// MARK: - Add node page (Shadowrocket layout, white/black glass)
+
+private enum AddNodeType: String, CaseIterable, Identifiable {
+    case subscribe = "Subscribe"
+    case shadowsocks = "Shadowsocks"
+    case shadowsocksR = "ShadowsocksR"
+    case vmess = "Vmess"
+    case vless = "VLESS"
+    case relay = "Relay"
+    case socks5 = "Socks5"
+    case socks5TLS = "Socks5 Over TLS"
+    case http = "HTTP"
+    case https = "HTTPS"
+    case http2 = "HTTP2"
+    case http3 = "HTTP3"
+    case trojan = "Trojan"
+    case hysteria = "Hysteria"
+    case anyTLS = "AnyTLS"
+
+    var id: String { rawValue }
+
+    var subtitle: String {
+        switch self {
+        case .subscribe: return "订阅 URL 或 Clash YAML URL"
+        case .shadowsocks: return "Shadowsocks 节点"
+        case .shadowsocksR: return "ShadowsocksR 节点"
+        case .vmess: return "VMess 节点"
+        case .vless: return "VLESS 节点"
+        case .relay: return "中继节点"
+        case .socks5: return "Socks5 代理"
+        case .socks5TLS: return "Socks5 over TLS 代理"
+        case .http: return "HTTP 代理"
+        case .https: return "HTTPS 代理"
+        case .http2: return "HTTP2 代理"
+        case .http3: return "HTTP3 代理"
+        case .trojan: return "Trojan 节点"
+        case .hysteria: return "Hysteria 节点"
+        case .anyTLS: return "AnyTLS 节点"
+        }
+    }
+}
+
+struct AddNodePage: View {
+    @EnvironmentObject private var store: ConfigurationStore
+    @EnvironmentObject private var routing: RoutingProfileStore
+    @Environment(\.presentationMode) private var presentationMode
+    var onSaved: () -> Void
+
+    @State private var type: AddNodeType = .subscribe
+    @State private var url = ""
+    @State private var server = ""
+    @State private var port = ""
+    @State private var password = ""
+    @State private var uuid = ""
+    @State private var method = "aes-128-gcm"
+    @State private var transport = "tcp"
+    @State private var host = ""
+    @State private var path = ""
+    @State private var sni = ""
+    @State private var udp = true
+    @State private var allowInsecure = false
+    @State private var tcpFastOpen = false
+    @State private var maxCount = ""
+    @State private var userAgent = ""
+    @State private var filter = ""
+    @State private var remark = ""
+    @State private var saving = false
+    @State private var errorMessage: String?
+    @State private var showScanner = false
+    @State private var showImporter = false
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(spacing: 14) {
+                    typeCard
+                    if type == .subscribe {
+                        subscribeCard
+                    } else {
+                        nodeCard
+                    }
+                    actionCard
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+            }
+            .background(Color.white.ignoresSafeArea())
+            .navigationTitle("添加节点")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button {
+                        presentationMode.wrappedValue.dismiss()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color.black)
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving {
+                        ProgressView()
+                    } else {
+                        Button("保存") { save() }
+                            .foregroundStyle(Color.black)
+                    }
+                }
+            }
+            .alert("保存失败", isPresented: errorBinding, presenting: errorMessage) { _ in
+                Button("好", role: .cancel) { errorMessage = nil }
+            } message: { message in
+                Text(message)
+            }
+            .fullScreenCover(isPresented: $showScanner) {
+                QRScannerPage { scanned in
+                    showScanner = false
+                    handleScanned(scanned)
+                }
+            }
+            .fileImporter(
+                isPresented: $showImporter,
+                allowedContentTypes: [.text, .json, .data],
+                allowsMultipleSelection: false
+            ) { result in
+                handleImport(result)
+            }
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    private var typeCard: some View {
+        NavigationLink {
+            AddNodeTypePage(selected: $type)
+        } label: {
+            HStack(spacing: 10) {
+                Text("类型")
+                    .font(.system(size: 17))
+                    .foregroundStyle(Color.black)
+                Spacer()
+                Text(type.rawValue)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Brand.Color.secondaryText)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Brand.Color.secondaryText)
+            }
+            .frame(minHeight: 52)
+            .padding(.horizontal, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .glassCard(cornerRadius: 16)
+    }
+
+    private var subscribeCard: some View {
+        VStack(spacing: 0) {
+            fieldRow("URL", text: $url, placeholder: "必填", keyboard: .URL)
+            divider
+            toggleRow("UDP 转发", isOn: $udp)
+            divider
+            toggleRow("允许不安全", isOn: $allowInsecure)
+            divider
+            toggleRow("TCP 快速打开", isOn: $tcpFastOpen)
+            divider
+            fieldRow("最大值", text: $maxCount, placeholder: "不限", keyboard: .numberPad)
+            divider
+            fieldRow("用户代理", text: $userAgent, placeholder: "默认")
+            divider
+            secureRow("密码", text: $password, placeholder: "可选")
+            divider
+            fieldRow("过滤", text: $filter, placeholder: "关键词")
+            divider
+            fieldRow("备注", text: $remark, placeholder: "可选")
+        }
+        .glassCard(cornerRadius: 16)
+    }
+
+    private var nodeCard: some View {
+        VStack(spacing: 0) {
+            fieldRow("服务器", text: $server, placeholder: "必填", keyboard: .URL)
+            divider
+            fieldRow("端口", text: $port, placeholder: "必填", keyboard: .numberPad)
+            if needsUUID {
+                divider
+                fieldRow("UUID", text: $uuid, placeholder: "必填")
+            }
+            if needsPassword {
+                divider
+                secureRow("密码", text: $password, placeholder: "必填")
+            }
+            if type == .shadowsocks || type == .shadowsocksR {
+                divider
+                fieldRow("加密方法", text: $method, placeholder: "aes-128-gcm")
+            }
+            if needsTransport {
+                divider
+                HStack(spacing: 10) {
+                    Text("传输")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Color.black)
+                    Spacer()
+                    Picker("", selection: $transport) {
+                        Text("TCP").tag("tcp")
+                        Text("WS").tag("ws")
+                        Text("gRPC").tag("grpc")
+                    }
+                    .pickerStyle(.menu)
+                    .tint(Color.black)
+                }
+                .frame(minHeight: 52)
+                .padding(.horizontal, 14)
+                divider
+                fieldRow("Host", text: $host, placeholder: "可选", keyboard: .URL)
+                divider
+                fieldRow("Path", text: $path, placeholder: "可选")
+                divider
+                fieldRow("SNI", text: $sni, placeholder: "可选", keyboard: .URL)
+            }
+            divider
+            toggleRow("UDP 转发", isOn: $udp)
+            divider
+            toggleRow("允许不安全", isOn: $allowInsecure)
+            divider
+            toggleRow("TCP 快速打开", isOn: $tcpFastOpen)
+            divider
+            fieldRow("备注", text: $remark, placeholder: "可选")
+        }
+        .glassCard(cornerRadius: 16)
+    }
+
+    private var actionCard: some View {
+        VStack(spacing: 0) {
+            Button { showScanner = true } label: {
+                actionRow(icon: "qrcode.viewfinder", title: "扫描二维码")
+            }
+            .buttonStyle(.plain)
+            divider
+            Button { showImporter = true } label: {
+                actionRow(icon: "square.and.arrow.down", title: "导入")
+            }
+            .buttonStyle(.plain)
+        }
+        .glassCard(cornerRadius: 16)
+    }
+
+    private func actionRow(icon: String, title: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.black)
+                .frame(width: 24)
+            Text(title)
+                .font(.system(size: 17))
+                .foregroundStyle(Color.black)
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Brand.Color.secondaryText)
+        }
+        .frame(minHeight: 52)
+        .padding(.horizontal, 14)
+        .contentShape(Rectangle())
+    }
+
+    private var divider: some View {
+        Divider().background(Color.black.opacity(0.08)).padding(.leading, 14)
+    }
+
+    private func fieldRow(_ title: String, text: Binding<String>, placeholder: String, keyboard: UIKeyboardType = .default) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.system(size: 17))
+                .foregroundStyle(Color.black)
+            Spacer(minLength: 12)
+            TextField(placeholder, text: text)
+                .font(.system(size: 15))
+                .foregroundStyle(Color.black)
+                .multilineTextAlignment(.trailing)
+                .keyboardType(keyboard)
+                .autocapitalization(.none)
+                .disableAutocorrection(true)
+        }
+        .frame(minHeight: 52)
+        .padding(.horizontal, 14)
+    }
+
+    private func secureRow(_ title: String, text: Binding<String>, placeholder: String) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.system(size: 17))
+                .foregroundStyle(Color.black)
+            Spacer(minLength: 12)
+            SecureField(placeholder, text: text)
+                .font(.system(size: 15))
+                .foregroundStyle(Color.black)
+                .multilineTextAlignment(.trailing)
+                .autocapitalization(.none)
+                .disableAutocorrection(true)
+        }
+        .frame(minHeight: 52)
+        .padding(.horizontal, 14)
+    }
+
+    private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.system(size: 17))
+                .foregroundStyle(Color.black)
+            Spacer()
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .tint(Brand.Color.neon)
+        }
+        .frame(minHeight: 52)
+        .padding(.horizontal, 14)
+    }
+
+    private var needsUUID: Bool { type == .vmess || type == .vless }
+    private var needsPassword: Bool {
+        [.shadowsocks, .shadowsocksR, .socks5, .socks5TLS, .http, .https, .http2, .http3, .trojan, .hysteria, .anyTLS].contains(type)
+    }
+    private var needsTransport: Bool {
+        [.vmess, .vless, .trojan].contains(type)
+    }
+
+    private var errorBinding: Binding<Bool> {
+        Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )
+    }
+
+    private func save() {
+        guard !saving else { return }
+        saving = true
+        Task { @MainActor in
+            defer { saving = false }
+            do {
+                if type == .subscribe {
+                    let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else {
+                        throw NodeImportService.importError("URL 必填")
+                    }
+                    var options = NodeImportService.SubscriptionOptions()
+                    options.udp = udp
+                    options.allowInsecure = allowInsecure
+                    options.tcpFastOpen = tcpFastOpen
+                    options.maxCount = Int(maxCount)
+                    options.userAgent = userAgent.trimmingCharacters(in: .whitespaces)
+                    options.password = password
+                    options.filter = filter
+                    options.remark = remark.trimmingCharacters(in: .whitespaces)
+                    try await NodeImportService.importSubscription(
+                        urlString: trimmed, options: options, store: store, routing: routing
+                    )
+                } else {
+                    try saveLocalNode()
+                }
+                onSaved()
+                presentationMode.wrappedValue.dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
             }
         }
     }
 
-    @ViewBuilder
-    func glassCapsule() -> some View {
-        if #available(iOS 26.0, *) {
-            self.background {
-                Color.clear.glassEffect(.clear.interactive(), in: Capsule())
+    private func saveLocalNode() throws {
+        let hostValue = server.trimmingCharacters(in: .whitespaces)
+        guard !hostValue.isEmpty, let portValue = Int(port), (1...65535).contains(portValue) else {
+            throw NodeImportService.importError("服务器和端口必填")
+        }
+        if needsUUID, uuid.trimmingCharacters(in: .whitespaces).isEmpty {
+            throw NodeImportService.importError("UUID 必填")
+        }
+        if needsPassword, password.isEmpty, ![.socks5, .http, .https, .http2].contains(type) {
+            throw NodeImportService.importError("密码必填")
+        }
+        let name = remark.trimmingCharacters(in: .whitespaces).isEmpty
+            ? "\(type.rawValue) \(hostValue)"
+            : remark.trimmingCharacters(in: .whitespaces)
+
+        switch type {
+        case .relay:
+            throw NodeImportService.importError("Relay 中继当前内核不支持，已不保存假节点")
+        case .http3:
+            throw NodeImportService.importError("HTTP3 当前内核不支持，已不保存假节点")
+        case .shadowsocksR:
+            let yaml = """
+            proxies:
+              - name: "\(name)"
+                type: ssr
+                server: \(hostValue)
+                port: \(portValue)
+                cipher: \(method)
+                password: "\(password)"
+                protocol: origin
+                obfs: plain
+                udp: \(udp)
+            """
+            guard let cfg = store.create(name: name, type: .mihomo, content: yaml) else {
+                throw NodeImportService.importError("保存失败")
             }
-        } else {
-            self.background {
-                Capsule().fill(.ultraThinMaterial)
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.55), lineWidth: 0.8))
+            store.setActive(cfg)
+        case .hysteria, .anyTLS:
+            let outbound: [String: Any] = type == .hysteria
+                ? [
+                    "type": "hysteria2", "tag": "proxy",
+                    "server": hostValue, "server_port": portValue,
+                    "password": password,
+                    "tls": ["enabled": true, "server_name": sni.isEmpty ? hostValue : sni, "insecure": allowInsecure],
+                ]
+                : [
+                    "type": "anytls", "tag": "proxy",
+                    "server": hostValue, "server_port": portValue,
+                    "password": password,
+                    "tls": ["enabled": true, "server_name": sni.isEmpty ? hostValue : sni, "insecure": allowInsecure],
+                ]
+            let root: [String: Any] = ["outbounds": [outbound, ["type": "direct", "tag": "direct"]], "remarks": name]
+            let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+            guard let cfg = store.create(name: name, type: .singbox, content: String(data: data, encoding: .utf8) ?? "") else {
+                throw NodeImportService.importError("保存失败")
+            }
+            store.setActive(cfg)
+        default:
+            let outbound = xrayOutbound(name: name, server: hostValue, port: portValue)
+            let root: [String: Any] = [
+                "remarks": name,
+                "inbounds": [["tag": "socks-in", "port": 10808, "listen": "127.0.0.1", "protocol": "socks", "settings": ["udp": true]]],
+                "outbounds": [outbound, ["tag": "direct", "protocol": "freedom"], ["tag": "block", "protocol": "blackhole"]],
+                "routing": ["domainStrategy": "AsIs", "rules": [["type": "field", "network": "tcp,udp", "outboundTag": "proxy"]]],
+            ]
+            let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+            guard let cfg = store.create(name: name, type: .xray, content: String(data: data, encoding: .utf8) ?? "") else {
+                throw NodeImportService.importError("保存失败")
+            }
+            store.setActive(cfg)
+        }
+    }
+
+    private func xrayOutbound(name: String, server: String, port: Int) -> [String: Any] {
+        var stream: [String: Any] = [:]
+        if needsTransport {
+            stream["network"] = transport
+            stream["security"] = "tls"
+            stream["tlsSettings"] = [
+                "serverName": sni.isEmpty ? (host.isEmpty ? server : host) : sni,
+                "allowInsecure": allowInsecure,
+            ]
+            if transport == "ws" {
+                stream["wsSettings"] = [
+                    "path": path.isEmpty ? "/" : path,
+                    "headers": ["Host": host.isEmpty ? server : host],
+                ]
+            } else if transport == "grpc" {
+                stream["grpcSettings"] = ["serviceName": path]
+            }
+        }
+        if type == .socks5TLS || type == .https || type == .http2 {
+            stream["security"] = "tls"
+            stream["tlsSettings"] = [
+                "serverName": sni.isEmpty ? server : sni,
+                "allowInsecure": allowInsecure,
+            ]
+        }
+        if tcpFastOpen {
+            stream["sockopt"] = ["tcpFastOpen": true]
+        }
+
+        var outbound: [String: Any] = ["tag": "proxy", "remark": name]
+        switch type {
+        case .shadowsocks:
+            outbound["protocol"] = "shadowsocks"
+            outbound["settings"] = ["servers": [[
+                "address": server, "port": port, "method": method, "password": password,
+                "uot": udp,
+            ]]]
+        case .vmess, .vless:
+            outbound["protocol"] = type == .vmess ? "vmess" : "vless"
+            var user: [String: Any] = ["id": uuid.trimmingCharacters(in: .whitespaces)]
+            if type == .vless {
+                user["encryption"] = "none"
+                if udp { user["packetEncoding"] = "xudp" }
+            } else {
+                user["security"] = "auto"
+            }
+            outbound["settings"] = ["vnext": [["address": server, "port": port, "users": [user]]]]
+        case .trojan:
+            outbound["protocol"] = "trojan"
+            outbound["settings"] = ["servers": [["address": server, "port": port, "password": password]]]
+            if stream["security"] == nil {
+                stream["security"] = "tls"
+                stream["tlsSettings"] = [
+                    "serverName": sni.isEmpty ? server : sni,
+                    "allowInsecure": allowInsecure,
+                ]
+            }
+        case .socks5, .socks5TLS:
+            outbound["protocol"] = "socks"
+            var entry: [String: Any] = ["address": server, "port": port]
+            if !password.isEmpty {
+                entry["users"] = [["user": "", "pass": password]]
+            }
+            outbound["settings"] = ["servers": [entry]]
+        case .http, .https, .http2:
+            outbound["protocol"] = "http"
+            var entry: [String: Any] = ["address": server, "port": port]
+            if !password.isEmpty {
+                entry["users"] = [["user": "", "pass": password]]
+            }
+            outbound["settings"] = ["servers": [entry]]
+        default:
+            outbound["protocol"] = "freedom"
+        }
+        if !stream.isEmpty {
+            outbound["streamSettings"] = stream
+        }
+        return outbound
+    }
+
+    private func handleScanned(_ scanned: String) {
+        saving = true
+        Task { @MainActor in
+            defer { saving = false }
+            do {
+                try await NodeImportService.importText(scanned, store: store, routing: routing)
+                onSaved()
+                presentationMode.wrappedValue.dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
             }
         }
     }
 
-    @ViewBuilder
-    func presentationDetentsIfAvailable() -> some View {
-        if #available(iOS 16.0, *) {
-            self.presentationDetents([.medium, .large])
-        } else {
-            self
+    private func handleImport(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result, let fileURL = urls.first else { return }
+        saving = true
+        Task { @MainActor in
+            defer { saving = false }
+            do {
+                let accessed = fileURL.startAccessingSecurityScopedResource()
+                defer { if accessed { fileURL.stopAccessingSecurityScopedResource() } }
+                let text = try String(contentsOf: fileURL, encoding: .utf8)
+                try await NodeImportService.importText(text, store: store, routing: routing)
+                onSaved()
+                presentationMode.wrappedValue.dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
+    }
+}
+
+private struct AddNodeTypePage: View {
+    @Binding var selected: AddNodeType
+    @Environment(\.presentationMode) private var presentationMode
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                section {
+                    typeRow(.subscribe)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("选择类型")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Brand.Color.secondaryText)
+                        .padding(.leading, 4)
+                    section {
+                        ForEach(Array(AddNodeType.allCases.dropFirst().enumerated()), id: \.element.id) { index, item in
+                            if index > 0 {
+                                Divider().background(Color.black.opacity(0.08)).padding(.leading, 14)
+                            }
+                            typeRow(item)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+        }
+        .background(Color.white.ignoresSafeArea())
+        .navigationTitle("类型")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func section<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 0) { content() }
+            .glassCard(cornerRadius: 16)
+    }
+
+    private func typeRow(_ item: AddNodeType) -> some View {
+        Button {
+            selected = item
+            presentationMode.wrappedValue.dismiss()
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.rawValue)
+                        .font(.system(size: 17))
+                        .foregroundStyle(Color.black)
+                    Text(item.subtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Brand.Color.secondaryText)
+                }
+                Spacer()
+                if selected == item {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Brand.Color.neon)
+                }
+            }
+            .frame(minHeight: 54)
+            .padding(.horizontal, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - QR scanner (shared by home left button and add page)
+
+struct QRScannerPage: View {
+    var onScanned: (String) -> Void
+    @Environment(\.presentationMode) private var presentationMode
+    @State private var authorized = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+    @State private var denied = AVCaptureDevice.authorizationStatus(for: .video) == .denied
+        || AVCaptureDevice.authorizationStatus(for: .video) == .restricted
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if authorized {
+                QRScannerView { value in
+                    onScanned(value)
+                }
+                .ignoresSafeArea()
+            } else if denied {
+                VStack(spacing: 14) {
+                    Text("相机权限未开启")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                    Text("去设置里允许相机后回来扫码")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.white.opacity(0.7))
+                    Button("去设置") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.black)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 10)
+                    .background(Capsule().fill(Color.white))
+                }
+                .padding(24)
+            } else {
+                ProgressView().tint(Color.white)
+            }
+            VStack {
+                HStack {
+                    Button {
+                        presentationMode.wrappedValue.dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                            .frame(width: 44, height: 44)
+                    }
+                    Spacer()
+                    Text("扫描二维码")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                    Spacer()
+                    Color.clear.frame(width: 44, height: 44)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                Spacer()
+            }
+        }
+        .onAppear {
+            let status = AVCaptureDevice.authorizationStatus(for: .video)
+            if status == .notDetermined {
+                AVCaptureDevice.requestAccess(for: .video) { granted in
+                    DispatchQueue.main.async {
+                        authorized = granted
+                        denied = !granted
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct QRScannerView: UIViewControllerRepresentable {
+    var onScanned: (String) -> Void
+
+    func makeUIViewController(context: Context) -> QRScannerViewController {
+        let controller = QRScannerViewController()
+        controller.onScanned = onScanned
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: QRScannerViewController, context: Context) {}
+}
+
+private final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    var onScanned: ((String) -> Void)?
+    private let session = AVCaptureSession()
+    private var previewLayer: AVCaptureVideoPreviewLayer?
+    private var didScan = false
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        guard let device = AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: device),
+              session.canAddInput(input) else { return }
+        session.addInput(input)
+        let output = AVCaptureMetadataOutput()
+        guard session.canAddOutput(output) else { return }
+        session.addOutput(output)
+        output.setMetadataObjectsDelegate(self, queue: .main)
+        output.metadataObjectTypes = [.qr]
+        let preview = AVCaptureVideoPreviewLayer(session: session)
+        preview.videoGravity = .resizeAspectFill
+        preview.frame = view.bounds
+        view.layer.addSublayer(preview)
+        previewLayer = preview
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        previewLayer?.frame = view.bounds
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if !session.isRunning {
+            DispatchQueue.global(qos: .userInitiated).async { [session] in
+                session.startRunning()
+            }
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if session.isRunning {
+            session.stopRunning()
+        }
+    }
+
+    func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
+        guard !didScan,
+              let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+              let value = object.stringValue, !value.isEmpty else { return }
+        didScan = true
+        session.stopRunning()
+        onScanned?(value)
+    }
+}
+
+// MARK: - Local node edit
+
+private struct LocalNodeEditSheet: View {
+    var node: SRNode
+    var onSaved: () -> Void
+    @EnvironmentObject private var store: ConfigurationStore
+    @Environment(\.presentationMode) private var presentationMode
+    @State private var name: String
+    @State private var link = ""
+    @State private var errorMessage: String?
+
+    init(node: SRNode, onSaved: @escaping () -> Void) {
+        self.node = node
+        self.onSaved = onSaved
+        _name = State(initialValue: node.name)
+    }
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 14) {
+                VStack(spacing: 0) {
+                    HStack(spacing: 10) {
+                        Text("备注")
+                            .font(.system(size: 17))
+                            .foregroundStyle(Color.black)
+                        Spacer(minLength: 12)
+                        TextField("节点名", text: $name)
+                            .font(.system(size: 15))
+                            .multilineTextAlignment(.trailing)
+                    }
+                    .frame(minHeight: 52)
+                    .padding(.horizontal, 14)
+                    Divider().background(Color.black.opacity(0.08)).padding(.leading, 14)
+                    HStack(spacing: 10) {
+                        Text("链接")
+                            .font(.system(size: 17))
+                            .foregroundStyle(Color.black)
+                        Spacer(minLength: 12)
+                        TextField("替换链接 可选", text: $link)
+                            .font(.system(size: 15))
+                            .multilineTextAlignment(.trailing)
+                            .autocapitalization(.none)
+                            .disableAutocorrection(true)
+                    }
+                    .frame(minHeight: 52)
+                    .padding(.horizontal, 14)
+                }
+                .glassCard(cornerRadius: 16)
+                Spacer()
+            }
+            .padding(16)
+            .background(Color.white.ignoresSafeArea())
+            .navigationTitle("编辑本地节点")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { presentationMode.wrappedValue.dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { save() }
+                }
+            }
+            .alert("保存失败", isPresented: errorBinding, presenting: errorMessage) { _ in
+                Button("好", role: .cancel) { errorMessage = nil }
+            } message: { message in
+                Text(message)
+            }
+        }
+        .navigationViewStyle(.stack)
+        .presentationDetentsIfAvailable()
+    }
+
+    private var errorBinding: Binding<Bool> {
+        Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )
+    }
+
+    private func save() {
+        guard let config = store.configurations.first(where: { $0.id == node.configID }) else {
+            presentationMode.wrappedValue.dismiss()
+            return
+        }
+        let trimmedLink = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            if trimmedLink.isEmpty {
+                // Rename remark/tag display name in place.
+                store.update(config, name: name, content: renamedContent(config.content))
+            } else {
+                let built = try ShareLinkToXray.xrayConfig(fromShareLinks: [trimmedLink])
+                if let remaining = HomeView.removingNode(tag: node.tag, from: config.content) {
+                    // Multi-node local config: keep the rest, add replaced node separately.
+                    store.update(config, content: remaining)
+                    if let cfg = store.create(name: name.isEmpty ? built.name : name, type: .xray, content: built.json) {
+                        store.setActive(cfg)
+                    }
+                } else {
+                    store.update(config, name: name.isEmpty ? built.name : name, type: .xray, content: built.json)
+                    store.setActive(config)
+                }
+            }
+            onSaved()
+            presentationMode.wrappedValue.dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func renamedContent(_ content: String) -> String {
+        guard let data = content.data(using: .utf8),
+              var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var outbounds = root["outbounds"] as? [[String: Any]] else {
+            return content
+        }
+        for index in outbounds.indices where (outbounds[index]["tag"] as? String) == node.tag {
+            outbounds[index]["remark"] = name
+        }
+        root["outbounds"] = outbounds
+        root["remarks"] = name
+        guard let out = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]) else {
+            return content
+        }
+        return String(data: out, encoding: .utf8) ?? content
     }
 }

@@ -53,26 +53,38 @@ enum XrayNodeSelection {
         UserDefaults.standard.set(tag, forKey: key(for: configID))
     }
 
-    /// Rewrites routing catch-all / proxy rules to use the chosen outbound tag.
+    /// Rewrites routing so the selected node is the real default exit.
+    /// Existing split rules are preserved, but a catch-all rule for the
+    /// selected tag is always appended (Xray evaluates rules in order and
+    /// the first outbound is only a fallback when no rule matches).
     static func applySelection(to json: String, configID: UUID) -> String {
         let nodes = XrayNodeCatalog.nodes(from: json)
-        guard nodes.count > 1 else { return json }
-        let tag = selectedTag(for: configID) ?? nodes.first?.tag ?? "proxy"
         guard var root = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
             return json
         }
-        var routing = (root["routing"] as? [String: Any]) ?? [:]
-        var rules = (routing["rules"] as? [[String: Any]]) ?? []
-        for idx in rules.indices {
-            var rule = rules[idx]
-            if let outbound = rule["outboundTag"] as? String,
-               outbound == "proxy" || nodes.contains(where: { $0.tag == outbound }) {
-                rule["outboundTag"] = tag
-                rules[idx] = rule
+        let selected = selectedTag(for: configID)
+        let tag = nodes.first(where: { $0.tag == selected })?.tag ?? nodes.first?.tag
+        if let tag {
+            root["decoderSelectedTag"] = tag
+            var routing = (root["routing"] as? [String: Any]) ?? [:]
+            var rules = (routing["rules"] as? [[String: Any]]) ?? []
+            // Drop stale catch-alls pointing at another node; keep split
+            // rules (domain/ip/protocol selectors) untouched.
+            rules.removeAll { rule in
+                guard let outbound = rule["outboundTag"] as? String,
+                      outbound == "proxy" || nodes.contains(where: { $0.tag == outbound }) else { return false }
+                let selectors = ["domain", "ip", "port", "sourcePort", "protocol", "inboundTag", "user", "process"]
+                return !selectors.contains { rule[$0] != nil }
             }
+            rules.append([
+                "type": "field",
+                "outboundTag": tag,
+                "network": "tcp,udp",
+            ])
+            routing["rules"] = rules
+            if routing["domainStrategy"] == nil { routing["domainStrategy"] = "IPIfNonMatch" }
+            root["routing"] = routing
         }
-        routing["rules"] = rules
-        root["routing"] = routing
         guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]),
               let out = String(data: data, encoding: .utf8) else {
             return json

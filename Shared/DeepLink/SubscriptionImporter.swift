@@ -17,12 +17,19 @@ enum SubscriptionImporter {
         var additionalConfigs: [(name: String, content: String)] = []
     }
 
-    static func fetch(from url: URL) async throws -> Result {
+    static func fetch(from url: URL, userAgent: String? = nil, password: String? = nil) async throws -> Result {
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 20
         request.setValue("*/*", forHTTPHeaderField: "Accept")
         DeviceIdentity.applySubscriptionHeaders(to: &request)
+        if let userAgent, !userAgent.isEmpty {
+            request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        }
+        if let password, !password.isEmpty {
+            let basic = Data(":\(password)".utf8).base64EncodedString()
+            request.setValue("Basic \(basic)", forHTTPHeaderField: "Authorization")
+        }
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let http = response as? HTTPURLResponse
@@ -218,9 +225,8 @@ enum SubscriptionImporter {
     }
 
     private static func derivedName(from url: URL) -> String {
-        let stripped = url.deletingPathExtension().lastPathComponent
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if !stripped.isEmpty, stripped != "/" { return stripped }
-        return url.host ?? "Subscription"
+        // Host only: the path often carries the subscription token.
+        if let host = url.host, !host.isEmpty { return "订阅 · \(host)" }
+        return "订阅"
     }
 }
