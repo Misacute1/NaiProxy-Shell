@@ -24,7 +24,7 @@ struct ConfigEditorScreen: View {
                             draft = configuration.coreType.defaultConfig
                             store.update(configuration, content: draft)
                         } label: {
-                            Label("Reset to default", systemImage: "arrow.counterclockwise")
+                            Label("恢复默认", systemImage: "arrow.counterclockwise")
                         }
                     } label: {
                         Label("More", systemImage: "ellipsis")

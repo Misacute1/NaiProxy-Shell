@@ -389,6 +389,12 @@
             "state": "translated",
             "value": "DNS"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS"
+          }
         }
       }
     },
@@ -648,6 +654,12 @@
             "state": "translated",
             "value": "Все сети"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含所有网络"
+          }
         }
       }
     },
@@ -664,6 +676,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Включать APNs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含 APNs"
           }
         }
       }
@@ -682,6 +700,12 @@
             "state": "translated",
             "value": "Сотовая связь"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含蜂窝服务"
+          }
         }
       }
     },
@@ -698,6 +722,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Локальные сети"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含本地网络"
           }
         }
       }
@@ -737,6 +767,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "IO"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入导出"
           }
         }
       }
@@ -1348,6 +1384,12 @@
             "state": "translated",
             "value": "Туннель"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隧道"
+          }
         }
       }
     },
@@ -1453,6 +1495,12 @@
             "state": "translated",
             "value": "VPN"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN"
+          }
         }
       }
     },
@@ -1468,6 +1516,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Подключить"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接"
           }
         }
       }
@@ -1485,6 +1539,12 @@
             "state": "translated",
             "value": "Отключить"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "断开"
+          }
         }
       }
     },
@@ -1500,6 +1560,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Конфигурация"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置"
           }
         }
       }
@@ -1517,6 +1583,12 @@
             "state": "translated",
             "value": "Панель"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表盘"
+          }
         }
       }
     },
@@ -1532,6 +1604,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Хранилище недоступно"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储不可用"
           }
         }
       }
@@ -1549,6 +1627,12 @@
             "state": "translated",
             "value": "Некорректная зашифрованная ссылка Happ."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Happ 加密链接无效。"
+          }
         }
       }
     },
@@ -1564,6 +1648,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ключи для расшифровки ссылок отсутствуют в приложении."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用包缺少加密链接密钥。"
           }
         }
       }
@@ -1581,6 +1671,12 @@
             "state": "translated",
             "value": "Неизвестный маркер crypt5: %@"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知 crypt5 标记：%@"
+          }
         }
       }
     },
@@ -1596,6 +1692,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не удалось расшифровать ссылку Happ: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法解密 Happ 链接：%@"
           }
         }
       }
@@ -1613,6 +1715,12 @@
             "state": "translated",
             "value": "Ошибка расшифровки RSA."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RSA 解密失败。"
+          }
         }
       }
     },
@@ -1628,6 +1736,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ошибка расшифровки ChaCha20."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChaCha20 解密失败。"
           }
         }
       }
@@ -1645,6 +1759,12 @@
             "state": "translated",
             "value": "Неподдерживаемая deep link-ссылка."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支持的深链。"
+          }
         }
       }
     },
@@ -1660,6 +1780,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Маршрутизация отключена."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由已关闭。"
           }
         }
       }
@@ -1677,6 +1803,12 @@
             "state": "translated",
             "value": "VPN подключён."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 已连接。"
+          }
         }
       }
     },
@@ -1692,6 +1824,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "VPN отключён."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 已断开。"
           }
         }
       }
@@ -1709,6 +1847,12 @@
             "state": "translated",
             "value": "Локальное хранилище недоступно — нельзя сохранить импортированную подписку."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地存储不可用，无法保存导入的订阅。"
+          }
         }
       }
     },
@@ -1724,6 +1868,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Маршрутизация Happ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Happ 路由"
           }
         }
       }
@@ -1741,6 +1891,12 @@
             "state": "translated",
             "value": "Активный Happ routing-профиль добавляется в Xray при импорте/подключении. Deep links: happ://routing/onadd/… и happ://routing/off."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后，导入或连接时会把当前 Happ 路由合并进 Xray 配置。深链：happ://routing/onadd/… 与 happ://routing/off。"
+          }
         }
       }
     },
@@ -1756,6 +1912,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Профилей пока нет. Откройте ссылку happ://routing/onadd/…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有路由配置，打开 happ://routing/onadd/… 链接添加。"
           }
         }
       }
@@ -1773,6 +1935,12 @@
             "state": "translated",
             "value": "Нет"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无"
+          }
         }
       }
     },
@@ -1788,6 +1956,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Приватные туннели. Ваши правила."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "私有隧道，你的规则。"
           }
         }
       }
@@ -1805,6 +1979,12 @@
             "state": "translated",
             "value": "Подписка «%@» импортирована."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅“%@”已导入。"
+          }
         }
       }
     },
@@ -1820,6 +2000,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Подписка «%@» импортирована (+%@ ещё)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅“%@”已导入（另有 %@ 个）。"
           }
         }
       }
@@ -1837,6 +2023,12 @@
             "state": "translated",
             "value": "Узел «%@» импортирован."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "节点“%@”已导入。"
+          }
         }
       }
     },
@@ -1852,6 +2044,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Маршрутизация «%@» активирована."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由“%@”已启用。"
           }
         }
       }
@@ -1869,6 +2067,12 @@
             "state": "translated",
             "value": "Маршрутизация «%@» добавлена."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由“%@”已添加。"
+          }
         }
       }
     },
@@ -1884,6 +2088,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Маршрутизация «%@» загружена по URL."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由“%@”已从链接加载。"
           }
         }
       }
@@ -1901,6 +2111,12 @@
             "state": "translated",
             "value": "Routing URL: HTTP %lld."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由链接 HTTP %lld。"
+          }
         }
       }
     },
@@ -1916,6 +2132,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сервер вернул HTTP %lld."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器返回 HTTP %lld。"
           }
         }
       }
@@ -1933,6 +2155,12 @@
             "state": "translated",
             "value": "Ответ не является текстом в UTF-8."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "响应不是有效的 UTF-8 文本。"
+          }
         }
       }
     },
@@ -1948,6 +2176,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Неизвестный формат тела подписки."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法识别订阅内容。"
           }
         }
       }
@@ -1965,6 +2199,12 @@
             "state": "translated",
             "value": "Не удалось закодировать JSON."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON 编码失败。"
+          }
         }
       }
     },
@@ -1980,6 +2220,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Эта подписка требует идентификатор устройства (HWID). Панель отклонила запрос — попросите провайдера разрешить это приложение или один раз импортируйте конфиг в Happ, чтобы устройство зарегистрировалось."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此订阅需要设备 ID（HWID），面板拒绝了请求——请让服务商放行本应用，或先在 Happ 导入一次注册设备。"
           }
         }
       }
@@ -1997,6 +2243,12 @@
             "state": "translated",
             "value": "Провайдер вернул «App not supported». Нужен заголовок X-HWID (ID устройства) — обновите приложение или попросите админа панели разрешить этот клиент."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务商返回“不支持此应用”，需要发送 X-HWID 设备 ID——请更新应用或让面板管理员放行。"
+          }
         }
       }
     },
@@ -2012,6 +2264,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Подписка «%@» импортирована (+%lld ещё)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅“%@”已导入（另有 %lld 个）。"
           }
         }
       }
@@ -2029,6 +2287,12 @@
             "state": "translated",
             "value": "Вставьте https:// URL подписки или ссылку happ://crypt… / vless://…"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入 https 订阅链接或 happ://crypt… / 分享链接。"
+          }
         }
       }
     },
@@ -2044,6 +2308,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "https://… или happ://crypt5/…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "https://… 或 happ://crypt5/…"
           }
         }
       }
@@ -2061,6 +2331,12 @@
             "state": "translated",
             "value": "Вставьте URL подписки, ссылку happ://crypt… или vless:// узел."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴订阅链接、happ://crypt… 链接或 vless:// 节点。"
+          }
         }
       }
     },
@@ -2076,6 +2352,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Импорт"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入"
           }
         }
       }
@@ -2093,6 +2375,12 @@
             "state": "translated",
             "value": "Неизвестная ссылка. Используйте https://, happ://crypt… или share-ссылку."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法识别链接，请用 https://、happ://crypt… 或分享链接。"
+          }
         }
       }
     },
@@ -2108,6 +2396,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нет активной конфигурации"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有当前配置"
           }
         }
       }
@@ -2125,6 +2419,12 @@
             "state": "translated",
             "value": "Импортируйте Happ-ссылку или https-подписку, чтобы подключиться."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入 Happ 链接或 https 订阅后连接。"
+          }
         }
       }
     },
@@ -2140,6 +2440,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Добавить подписку"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加订阅"
           }
         }
       }
@@ -2157,6 +2463,12 @@
             "state": "translated",
             "value": "К конфигурациям"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浏览配置"
+          }
         }
       }
     },
@@ -2172,6 +2484,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нет конфигураций"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有配置"
           }
         }
       }
@@ -2189,6 +2507,12 @@
             "state": "translated",
             "value": "Создайте, импортируйте файл или добавьте подписку."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建一个、导入文件或添加订阅。"
+          }
         }
       }
     },
@@ -2204,6 +2528,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ошибка deep link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深链错误"
           }
         }
       }
@@ -2221,6 +2551,12 @@
             "state": "translated",
             "value": "Обработка deep link…"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在处理深链…"
+          }
         }
       }
     },
@@ -2236,6 +2572,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Версия"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本"
           }
         }
       }
@@ -2253,6 +2595,12 @@
             "state": "translated",
             "value": "Работает"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行中"
+          }
         }
       }
     },
@@ -2268,6 +2616,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Обновить подписки"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新订阅"
           }
         }
       }
@@ -2285,6 +2639,12 @@
             "state": "translated",
             "value": "Некоторые подписки не удалось обновить (%lld)."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分订阅刷新失败（%lld 个）。"
+          }
         }
       }
     },
@@ -2300,6 +2660,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Некоторые подписки не удалось обновить (%@)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分订阅刷新失败（%@）。"
           }
         }
       }
@@ -2339,6 +2705,12 @@
             "state": "translated",
             "value": "Повторно применить Happ routing к активному Xray"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新把 Happ 路由应用到当前 Xray"
+          }
         }
       }
     },
@@ -2354,6 +2726,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Переподключить VPN"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重连 VPN"
           }
         }
       }
@@ -2371,6 +2749,12 @@
             "state": "translated",
             "value": "Маршрутизация"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由"
+          }
         }
       }
     },
@@ -2386,6 +2770,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Конфиг Xray"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xray 配置"
           }
         }
       }
@@ -2403,6 +2793,12 @@
             "state": "translated",
             "value": "Действия"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作"
+          }
         }
       }
     },
@@ -2418,6 +2814,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Результат"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结果"
           }
         }
       }
@@ -2435,6 +2837,12 @@
             "state": "translated",
             "value": "Статус VPN"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 状态"
+          }
         }
       }
     },
@@ -2450,6 +2858,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ядро запущено"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内核运行"
           }
         }
       }
@@ -2467,6 +2881,12 @@
             "state": "translated",
             "value": "Последняя ошибка"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次错误"
+          }
         }
       }
     },
@@ -2482,6 +2902,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Routing включён"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由已开启"
           }
         }
       }
@@ -2499,6 +2925,12 @@
             "state": "translated",
             "value": "Активный routing-профиль"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前路由配置"
+          }
         }
       }
     },
@@ -2514,6 +2946,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Количество профилей"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由配置数"
           }
         }
       }
@@ -2531,6 +2969,12 @@
             "state": "translated",
             "value": "Активный конфиг Xray"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前 Xray 配置"
+          }
         }
       }
     },
@@ -2546,6 +2990,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Теги outbound"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出站标签"
           }
         }
       }
@@ -2563,6 +3013,12 @@
             "state": "translated",
             "value": "Выбранный proxy tag"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解析的代理标签"
+          }
         }
       }
     },
@@ -2578,6 +3034,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Правила routing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由规则"
           }
         }
       }
@@ -2595,6 +3057,12 @@
             "state": "translated",
             "value": "Есть catch-all"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有兜底规则"
+          }
         }
       }
     },
@@ -2610,6 +3078,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Есть balancer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有负载均衡"
           }
         }
       }
@@ -2627,6 +3101,12 @@
             "state": "translated",
             "value": "DNS-серверы"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS 服务器"
+          }
         }
       }
     },
@@ -2642,6 +3122,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нет активной Xray-конфигурации."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有当前 Xray 配置。"
           }
         }
       }
@@ -2659,6 +3145,12 @@
             "state": "translated",
             "value": "Routing выключен или нет активного routing-профиля."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由已关闭或没有当前路由配置。"
+          }
         }
       }
     },
@@ -2674,6 +3166,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ошибка применения routing: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由应用失败：%@"
           }
         }
       }
@@ -3021,6 +3519,12 @@
             "state": "translated",
             "value": "Geo-файлы"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geo 资源"
+          }
         }
       }
     },
@@ -3036,6 +3540,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нужен geoip.dat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 geoip.dat"
           }
         }
       }
@@ -3053,6 +3563,12 @@
             "state": "translated",
             "value": "Нужен geosite.dat"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 geosite.dat"
+          }
         }
       }
     },
@@ -3068,6 +3584,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geo-правила удалены"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geo 规则已剥离"
           }
         }
       }
@@ -3085,6 +3607,12 @@
             "state": "translated",
             "value": "Путь к ресурсам extension"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扩展资源路径"
+          }
         }
       }
     },
@@ -3100,6 +3628,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ошибка пути к ресурсам"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "资源路径错误"
           }
         }
       }
@@ -3117,6 +3651,12 @@
             "state": "translated",
             "value": "Использует geosite/geoip"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 geosite/geoip"
+          }
         }
       }
     },
@@ -3132,6 +3672,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Обновить статус ядра"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新内核状态"
           }
         }
       }
@@ -3149,6 +3695,12 @@
             "state": "translated",
             "value": "Запрошена диагностика туннеля."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已请求隧道诊断。"
+          }
         }
       }
     },
@@ -3164,6 +3716,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Routing повторно применён к %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由已重新应用到 %@。"
           }
         }
       }
@@ -3181,6 +3739,12 @@
             "state": "translated",
             "value": "подключено"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接"
+          }
         }
       }
     },
@@ -3196,6 +3760,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "подключение"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接中"
           }
         }
       }
@@ -3213,6 +3783,12 @@
             "state": "translated",
             "value": "отключение"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "断开中"
+          }
         }
       }
     },
@@ -3228,6 +3804,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "отключено"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未连接"
           }
         }
       }
@@ -3245,6 +3827,12 @@
             "state": "translated",
             "value": "переподключение"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重连中"
+          }
         }
       }
     },
@@ -3261,6 +3849,12 @@
             "state": "translated",
             "value": "недействителен"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无效"
+          }
         }
       }
     },
@@ -3276,6 +3870,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "неизвестно"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知"
           }
         }
       }

@@ -20,7 +20,7 @@ struct DirectoryBrowserView: View {
         Form {
             Section {
                 if entries.isEmpty {
-                    Text("No items")
+                    Text("没有内容")
                         .foregroundColor(.secondary)
                 } else {
                     ForEach(entries) { entry in
@@ -57,7 +57,7 @@ struct DirectoryBrowserView: View {
         ) { result in
             handleImport(result)
         }
-        .alert("Resources error", isPresented: errorBinding, presenting: errorMessage) { _ in
+        .alert("资源错误", isPresented: errorBinding, presenting: errorMessage) { _ in
             Button("OK", role: .cancel) {}
         } message: { msg in
             Text(msg)
