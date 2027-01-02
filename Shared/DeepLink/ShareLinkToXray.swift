@@ -155,6 +155,13 @@ enum ShareLinkToXray {
                 "host": q["host"] ?? host,
                 "mode": q["mode"] ?? "auto",
             ]
+        case "kcp", "mkcp":
+            // KCP header camouflage + seed must match the server;
+            // bare network=kcp dials with no header and is dropped.
+            stream["kcpSettings"] = [
+                "header": ["type": q["headertype"] ?? "none"],
+                "seed": q["seed"] ?? q["path"] ?? "",
+            ]
         case "tcp", "raw":
             // headerType=http is HTTP camouflage over TCP; without
             // tcpSettings the core dials bare TCP and the server
@@ -244,11 +251,42 @@ enum ShareLinkToXray {
             ]
         case "grpc":
             stream["grpcSettings"] = ["serviceName": (obj["path"] as? String) ?? ""]
-        case "httpupgrade", "http":
+        case "httpupgrade":
             stream["httpupgradeSettings"] = [
                 "path": (obj["path"] as? String) ?? "/",
                 "host": (obj["host"] as? String) ?? host,
             ]
+        case "http", "h2":
+            // VMess h2 options live in httpSettings with host as an
+            // array; httpupgradeSettings made Xray dial wrong transport.
+            stream["network"] = "http"
+            let hosts = ((obj["host"] as? String) ?? host)
+                .split(separator: ",").map(String.init)
+            stream["httpSettings"] = [
+                "path": (obj["path"] as? String) ?? "/",
+                "host": hosts,
+            ]
+        case "kcp", "mkcp":
+            stream["kcpSettings"] = [
+                "header": ["type": (obj["type"] as? String) ?? "none"],
+                "seed": (obj["path"] as? String) ?? "",
+            ]
+        case "tcp", "raw":
+            if ((obj["type"] as? String) ?? "").lowercased() == "http" {
+                let hosts = ((obj["host"] as? String) ?? host)
+                    .split(separator: ",").map(String.init)
+                stream["tcpSettings"] = [
+                    "header": [
+                        "type": "http",
+                        "request": [
+                            "version": "1.1",
+                            "method": "GET",
+                            "path": [(obj["path"] as? String) ?? "/"],
+                            "headers": ["Host": hosts],
+                        ],
+                    ],
+                ]
+            }
         default:
             break
         }
@@ -322,6 +360,11 @@ enum ShareLinkToXray {
                 "host": q["host"] ?? q["sni"] ?? host,
                 "mode": q["mode"] ?? "auto",
             ]
+        case "kcp", "mkcp":
+            stream["kcpSettings"] = [
+                "header": ["type": q["headertype"] ?? "none"],
+                "seed": q["seed"] ?? q["path"] ?? "",
+            ]
         default:
             break
         }
@@ -352,7 +395,7 @@ enum ShareLinkToXray {
                 : (HappDeepLink.decodeBase64(plainUser).flatMap { String(data: $0, encoding: .utf8) } ?? plainUser)
             let parts = decodedUser.split(separator: ":", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { throw ShareLinkError.invalidURI }
-            return shadowsocksNode(method: parts[0], password: parts[1], host: host, port: port, name: name)
+            return shadowsocksNode(method: parts[0], password: parts[1], host: host, port: port, name: name, plugin: queryDict(url)["plugin"])
         }
         // legacy full-body base64
         guard let schemeRange = raw.range(of: "://") else { throw ShareLinkError.invalidURI }
@@ -382,17 +425,24 @@ enum ShareLinkToXray {
         return shadowsocksNode(method: up[0], password: up[1], host: legacyHost, port: port, name: name)
     }
 
-    private static func shadowsocksNode(method: String, password: String, host: String, port: Int, name: String) -> ParsedNode {
+    private static func shadowsocksNode(method: String, password: String, host: String, port: Int, name: String, plugin: String? = nil) -> ParsedNode {
+        var server: [String: Any] = [
+            "address": host,
+            "port": port,
+            "method": method,
+            "password": password,
+        ]
+        // SIP002 plugin (obfs-local / v2ray-plugin): dropping it
+        // dialed bare SS at a plugin-fronted server and never
+        // connected. Keep it for sing-box/mihomo conversion.
+        if let plugin, !plugin.isEmpty {
+            let parts = plugin.split(separator: ";", maxSplits: 1).map(String.init)
+            server["plugin"] = parts[0]
+            if parts.count > 1 { server["plugin_opts"] = parts[1] }
+        }
         let outbound: [String: Any] = [
             "protocol": "shadowsocks",
-            "settings": [
-                "servers": [[
-                    "address": host,
-                    "port": port,
-                    "method": method,
-                    "password": password,
-                ]]
-            ],
+            "settings": ["servers": [server]],
         ]
         return ParsedNode(name: name, outbound: outbound)
     }
@@ -437,11 +487,19 @@ enum ShareLinkToXray {
                 "allowInsecure": truthy(q["insecure"]) || truthy(q["allowinsecure"]),
             ],
         ]
+        var hy2: [String: Any] = [:]
         if let obfs = q["obfs"], !obfs.isEmpty {
-            stream["hy2Settings"] = [
-                "obfs": ["type": obfs, "password": q["obfs-password"] ?? ""],
-            ]
+            hy2["obfs"] = ["type": obfs, "password": q["obfs-password"] ?? ""]
         }
+        // Port hopping (mport=20000-30000): server only answers on
+        // the hopping range, the single port in the link is dead.
+        if let mport = q["mport"] ?? q["ports"], !mport.isEmpty {
+            hy2["ports"] = mport
+        }
+        if let pin = q["pinsha256"], !pin.isEmpty {
+            hy2["pinSHA256"] = pin
+        }
+        if !hy2.isEmpty { stream["hy2Settings"] = hy2 }
         let outbound: [String: Any] = [
             "protocol": "hysteria2",
             "settings": [

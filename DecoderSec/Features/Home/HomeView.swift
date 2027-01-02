@@ -191,6 +191,8 @@ struct HomeView: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .stroke(SwiftUI.Color.white.opacity(0.55), lineWidth: 0.8))
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title) \(value)")
     }
 
     private var sessionDurationText: String {

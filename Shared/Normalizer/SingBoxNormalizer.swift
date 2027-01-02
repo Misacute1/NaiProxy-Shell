@@ -138,6 +138,12 @@ extension SingBoxNormalizer {
                 if proto == "shadowsocks" {
                     o["method"] = server["method"] as? String ?? ""
                     o["password"] = server["password"] as? String ?? ""
+                    if let plugin = server["plugin"] as? String, !plugin.isEmpty {
+                        o["plugin"] = plugin
+                        if let opts = server["plugin_opts"] as? String, !opts.isEmpty {
+                            o["plugin_opts"] = opts
+                        }
+                    }
                 } else if proto == "socks" {
                     o["version"] = "5"
                     if let u = (server["users"] as? [[String: Any]])?.first {
@@ -152,10 +158,22 @@ extension SingBoxNormalizer {
                     var t: [String: Any] = ["enabled": true, "server_name": tls["serverName"] as? String ?? (server["address"] as? String ?? "")]
                     if (tls["allowInsecure"] as? Bool) == true { t["insecure"] = true }
                     o["tls"] = t
-                    if let hy2 = stream["hy2Settings"] as? [String: Any],
-                       let obfs = hy2["obfs"] as? [String: Any] {
-                        o["obfs"] = ["type": obfs["type"] as? String ?? "salamander",
-                                     "password": obfs["password"] as? String ?? ""]
+                    if let hy2 = stream["hy2Settings"] as? [String: Any] {
+                        if let obfs = hy2["obfs"] as? [String: Any] {
+                            o["obfs"] = ["type": obfs["type"] as? String ?? "salamander",
+                                         "password": obfs["password"] as? String ?? ""]
+                        }
+                        if let ports = hy2["ports"] as? String, !ports.isEmpty {
+                            o["server_ports"] = ports.split(separator: ",").map {
+                                $0.trimmingCharacters(in: .whitespaces)
+                                    .replacingOccurrences(of: "-", with: ":")
+                            }
+                        }
+                        if let pin = hy2["pinSHA256"] as? String, !pin.isEmpty {
+                            var t2 = (o["tls"] as? [String: Any]) ?? [:]
+                            t2["certificate_public_key_sha256"] = [pin]
+                            o["tls"] = t2
+                        }
                     }
                 } else {
                     applyStream(&o, stream)
