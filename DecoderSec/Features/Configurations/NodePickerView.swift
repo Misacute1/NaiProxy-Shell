@@ -44,7 +44,7 @@ struct NodePickerView: View {
                     let changed = selectedTag != node.tag
                     selectedTag = node.tag
                     XrayNodeSelection.setSelectedTag(node.tag, for: configuration.id)
-                    if changed, tunnel.status == .connected,
+                    if changed, tunnel.status.isActive,
                        store.active?.id == configuration.id {
                         Task { await tunnel.reconnect() }
                     }
@@ -68,10 +68,12 @@ struct NodePickerView: View {
                         if selectedTag == node.tag {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(Brand.Color.neon)
+                                .transition(.scale.combined(with: .opacity))
                         }
                     }
                     .padding(.vertical, 4)
                 }
+                .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selectedTag)
                 .listRowBackground(
                     selectedTag == node.tag
                         ? Brand.Color.neon.opacity(0.12)
@@ -112,7 +114,7 @@ struct NodePickerView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            Text(tunnel.status == .connected ? "点选节点后自动重连生效。" : "点选节点后，连接时生效。")
+            Text(tunnel.status.isActive ? "点选节点后自动重连生效。" : "点选节点后，连接时生效。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.vertical, 8)

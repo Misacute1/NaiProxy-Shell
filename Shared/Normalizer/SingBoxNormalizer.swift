@@ -85,6 +85,15 @@ extension SingBoxNormalizer {
             }
             let settings = (ob["settings"] as? [String: Any]) ?? [:]
             let stream = (ob["streamSettings"] as? [String: Any]) ?? [:]
+            // sing-box has no xhttp/kcp/quic transport. Converting those
+            // nodes to plain TCP produced a selector entry that could
+            // never connect; skip them so the selector only holds
+            // nodes that can actually run (Xray core still sees all).
+            let network = ((stream["network"] as? String) ?? "tcp").lowercased()
+            if ["xhttp", "splithttp", "kcp", "mkcp", "quic", "domainsocket"].contains(network),
+               ["vless", "vmess", "trojan", "shadowsocks", "socks"].contains(proto) {
+                continue
+            }
             switch proto {
             case "freedom":
                 // "proxy" freedom maps to tag "direct", which can collide
@@ -181,7 +190,6 @@ extension SingBoxNormalizer {
         root.removeValue(forKey: "routing")
         var route = (root["route"] as? [String: Any]) ?? [:]
         route["final"] = decoderMode == "direct" ? "direct" : "proxy-select"
-        route["auto_detect_interface"] = true
         var singRules: [[String: Any]] = [["protocol": "dns", "outbound": "dns-out"]]
         if decoderMode == "rule" {
             singRules.append(["ip_is_private": true, "outbound": "direct"])

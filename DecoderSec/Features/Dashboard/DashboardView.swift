@@ -206,10 +206,16 @@ fileprivate final class ZashboardSchemeHandler: NSObject, WKURLSchemeHandler {
             task.didFailWithError(URLError(.badURL))
             return
         }
-        var rel = url.path
+        var rel = url.path.removingPercentEncoding ?? url.path
         if rel.hasPrefix("/") { rel.removeFirst() }
         if rel.isEmpty { rel = "index.html" }
-        let fileURL = bundleRoot.appendingPathComponent(rel)
+        let fileURL = bundleRoot.appendingPathComponent(rel).standardizedFileURL
+        // A crafted zashboard:// URL with ../ must not escape the
+        // bundled dashboard folder.
+        guard fileURL.path.hasPrefix(bundleRoot.standardizedFileURL.path + "/") else {
+            task.didFailWithError(URLError(.noPermissionsToReadFile))
+            return
+        }
 
         guard let data = try? Data(contentsOf: fileURL) else {
             let resp = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!

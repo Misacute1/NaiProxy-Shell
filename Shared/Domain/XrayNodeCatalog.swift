@@ -21,7 +21,11 @@ enum XrayNodeCatalog {
     private static let cacheLock = NSLock()
 
     static func nodes(from json: String) -> [XrayNode] {
-        let key = json
+        // Key by hash+length: using the whole subscription JSON as the
+        // key kept up to 5 full copies of it alive in memory.
+        var hasher = Hasher()
+        hasher.combine(json)
+        let key = "\(json.count)-\(hasher.finalize())"
         cacheLock.lock()
         if let hit = cache[key] { cacheLock.unlock(); return hit }
         cacheLock.unlock()

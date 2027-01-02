@@ -155,6 +155,8 @@ private struct DashboardTabView: View {
                 Circle()
                     .fill(tunnel.status == .connected ? Brand.Color.neon : Brand.Color.secondaryText)
                     .frame(width: 10, height: 10)
+                    .neonGlow(radius: 5, opacity: tunnel.status == .connected ? 0.8 : 0.1)
+                    .animation(.easeInOut(duration: 0.3), value: tunnel.status)
                 Text(statusText)
                     .font(Brand.Font.display(18))
                     .foregroundStyle(Brand.Color.primaryText)
@@ -236,6 +238,7 @@ private struct DashboardTabView: View {
             }
             Text(value)
                 .font(Brand.Font.mono(16, weight: .semibold))
+                .animation(.easeOut(duration: 0.25), value: value)
                 .foregroundStyle(Brand.Color.primaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

@@ -103,16 +103,20 @@ final class TunnelManager: ObservableObject {
                 didConnect = false
                 coreRunning = false
                 lastError = nil
-                let m = try await ensureManager(configuration: configuration)
+                // effectiveContent parses + re-serializes the whole
+                // subscription JSON; compute it once per connect
+                // instead of three times (manager, geo, payload).
+                let content = effectiveContent(for: configuration)
+                let m = try await ensureManager(configuration: configuration, content: content)
                 if configuration.coreType == .xray || configuration.coreType == .singbox {
-                    let configJSON = effectiveContent(for: configuration)
+                    let configJSON = content
                     let geoDir = EVCore.resourcesURL(for: .xray)
                     Task.detached(priority: .utility) {
                         GeoResourceBootstrap.tryEnsurePresent(forConfig: configJSON, in: geoDir)
                     }
                 }
                 let payload = TunnelConfigPayload(
-                    configContent: effectiveContent(for: configuration),
+                    configContent: content,
                     configID: configuration.id.uuidString,
                     coreType: configuration.coreType,
                     dnsServers: AppState.shared.dnsServers,
@@ -192,7 +196,10 @@ final class TunnelManager: ObservableObject {
         let mode = ProxyModeStore.shared.mode
         if configuration.coreType == .mihomo {
             var lines = configuration.content.components(separatedBy: .newlines)
-            lines.removeAll { $0.hasPrefix("mode:") }
+            lines.removeAll {
+                let t = $0.trimmingCharacters(in: .whitespaces)
+                return t.hasPrefix("mode:") || t.hasPrefix("mode :")
+            }
             lines.insert("mode: \(mode.rawValue)", at: 0)
             return lines.joined(separator: "\n")
         }
@@ -242,13 +249,13 @@ final class TunnelManager: ObservableObject {
         }
     }
 
-    private func ensureManager(configuration: Configuration) async throws -> NETunnelProviderManager {
+    private func ensureManager(configuration: Configuration, content: String) async throws -> NETunnelProviderManager {
         let m = manager ?? NETunnelProviderManager()
         let proto = (m.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
         proto.providerBundleIdentifier = EVCore.Identifier.networkExtension
         proto.serverAddress = BrandIdentity.displayName
         proto.providerConfiguration = TunnelConfigPayload(
-            configContent: effectiveContent(for: configuration),
+            configContent: content,
             configID: configuration.id.uuidString,
             coreType: configuration.coreType,
             dnsServers: AppState.shared.dnsServers,

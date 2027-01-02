@@ -22,6 +22,7 @@ struct HomeView: View {
     @State private var showSubscribe = false
     @State private var heroAppeared = false
     @State private var metricsTick = 0
+    @State private var dismissedError: String?
 
     var body: some View {
         NavigationView {
@@ -77,7 +78,13 @@ struct HomeView: View {
                 isPresented: errorAlertBinding,
                 presenting: tunnel.lastError
             ) { _ in
-                Button("好", role: .cancel) { tunnel.clearLastError() }
+                // Remember what was dismissed: diagnostics refresh
+                // re-sets the same error every 10s and the alert
+                // used to pop back up forever.
+                Button("好", role: .cancel) {
+                    dismissedError = tunnel.lastError
+                    tunnel.clearLastError()
+                }
             } message: { message in
                 Text(message)
             }
@@ -452,7 +459,7 @@ struct HomeView: View {
             set: { newMode in
                 guard newMode != modeStore.mode else { return }
                 modeStore.mode = newMode
-                if tunnel.status == .connected {
+                if tunnel.status.isActive {
                     Task { await tunnel.reconnect() }
                 }
             }
@@ -480,8 +487,8 @@ struct HomeView: View {
 
     private var errorAlertBinding: Binding<Bool> {
         Binding(
-            get: { tunnel.lastError != nil },
-            set: { if !$0 { tunnel.clearLastError() } }
+            get: { tunnel.lastError != nil && tunnel.lastError != dismissedError },
+            set: { if !$0 { dismissedError = tunnel.lastError; tunnel.clearLastError() } }
         )
     }
 
@@ -501,6 +508,7 @@ struct HomeView: View {
 
     private var isToggleDisabled: Bool {
         if !tunnel.isReady { return true }
+        if tunnel.status == .disconnecting { return true }
         return store.active == nil
     }
 }
