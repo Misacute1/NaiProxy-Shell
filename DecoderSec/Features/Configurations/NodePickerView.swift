@@ -62,7 +62,7 @@ struct NodePickerView: View {
                             .frame(width: 8, height: 8)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(node.displayName)
-                                .font(Brand.Font.body(15))
+                                .font(selectedTag == node.tag ? Brand.Font.callout(15) : Brand.Font.body(15))
                                 .foregroundStyle(Brand.Color.primaryText)
                                 .lineLimit(1)
                             HStack(spacing: 6) {
@@ -103,14 +103,24 @@ struct NodePickerView: View {
         }
         .overlay {
             if nodes.isEmpty {
-                VStack(spacing: 8) {
+                VStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 24))
-                        .foregroundStyle(Brand.Color.secondaryText)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Brand.Color.neon)
+                        .frame(width: 56, height: 56)
+                        .background(Brand.Color.neon.opacity(0.12), in: Circle())
+                        .overlay(Circle().stroke(Brand.Color.neon.opacity(0.35), lineWidth: 1))
                     Text(allNodes.isEmpty ? "这个配置里没有节点" : "没有匹配的节点")
                         .font(Brand.Font.callout(15))
                         .foregroundStyle(Brand.Color.primaryText)
+                    if !allNodes.isEmpty {
+                        Text("换个关键词试试")
+                            .font(Brand.Font.mono(11))
+                            .foregroundStyle(Brand.Color.secondaryText)
+                    }
                 }
+                .padding(24)
+                .brandPanel(cornerRadius: 24)
             }
         }
         .searchable(text: $searchText, prompt: "搜索节点")

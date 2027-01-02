@@ -166,15 +166,30 @@ extension SingBoxNormalizer {
             }
         }
         guard !proxyTags.isEmpty else { return false }
+        // A proxy node may itself be tagged "direct"/"proxy-select"/
+        // "dns-out"; appending our helpers with those tags makes
+        // sing-box reject the whole config for duplicate tags.
+        // Pick collision-free tags and reference them below.
+        func uniqueTag(_ base: String) -> String {
+            if !converted.contains(where: { ($0["tag"] as? String) == base }) { return base }
+            var n = 2
+            while converted.contains(where: { ($0["tag"] as? String) == "\(base)-\(n)" }) { n += 1 }
+            return "\(base)-\(n)"
+        }
+        let directTag = converted.first { ($0["type"] as? String) == "direct" }
+            .flatMap { $0["tag"] as? String } ?? uniqueTag("direct")
         if !converted.contains(where: { ($0["type"] as? String) == "direct" }) {
-            converted.append(["type": "direct", "tag": "direct"])
+            converted.append(["type": "direct", "tag": directTag])
         }
         if !converted.contains(where: { ($0["type"] as? String) == "block" }) {
-            converted.append(["type": "block", "tag": "block"])
+            converted.append(["type": "block", "tag": uniqueTag("block")])
         }
+        let dnsTag = converted.first { ($0["type"] as? String) == "dns" }
+            .flatMap { $0["tag"] as? String } ?? uniqueTag("dns-out")
         if !converted.contains(where: { ($0["type"] as? String) == "dns" }) {
-            converted.append(["type": "dns", "tag": "dns-out"])
+            converted.append(["type": "dns", "tag": dnsTag])
         }
+        let selectorTag = uniqueTag("proxy-select")
         // Selector so dashboard can switch nodes; route final points at it.
         var preferred = proxyTags[0]
         if let rules = (root["routing"] as? [String: Any])?["rules"] as? [[String: Any]] {
@@ -183,14 +198,14 @@ extension SingBoxNormalizer {
             }
         }
         converted.insert([
-            "type": "selector", "tag": "proxy-select",
+            "type": "selector", "tag": selectorTag,
             "outbounds": proxyTags, "default": preferred,
         ], at: 0)
         root["outbounds"] = converted
         root.removeValue(forKey: "routing")
         var route = (root["route"] as? [String: Any]) ?? [:]
-        route["final"] = decoderMode == "direct" ? "direct" : "proxy-select"
-        var singRules: [[String: Any]] = [["protocol": "dns", "outbound": "dns-out"]]
+        route["final"] = decoderMode == "direct" ? directTag : selectorTag
+        var singRules: [[String: Any]] = [["protocol": "dns", "outbound": dnsTag]]
         if decoderMode == "rule" {
             singRules.append(["ip_is_private": true, "outbound": "direct"])
             singRules.append(["domain_suffix": ["cn"], "outbound": "direct"])
@@ -200,8 +215,8 @@ extension SingBoxNormalizer {
         if root["dns"] == nil {
             root["dns"] = [
                 "servers": [
-                    ["tag": "remote", "address": "https://8.8.8.8/dns-query", "detour": decoderMode == "direct" ? "direct" : "proxy-select"],
-                    ["tag": "local", "address": "223.5.5.5", "detour": "direct"],
+                    ["tag": "remote", "address": "https://8.8.8.8/dns-query", "detour": decoderMode == "direct" ? directTag : selectorTag],
+                    ["tag": "local", "address": "223.5.5.5", "detour": directTag],
                 ],
                 "final": decoderMode == "direct" ? "local" : "remote",
                 "strategy": "prefer_ipv4",

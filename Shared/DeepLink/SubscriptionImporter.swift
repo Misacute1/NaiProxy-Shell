@@ -119,6 +119,12 @@ enum SubscriptionImporter {
                 }
             }
             if !configs.isEmpty {
+                // Mixed bodies carry both full configs and share
+                // links; the links used to be silently dropped.
+                if !links.isEmpty,
+                   let built = try? ShareLinkToXray.xrayConfig(fromShareLinks: links) {
+                    configs.append((built.name, built.json))
+                }
                 let first = configs[0]
                 let rest = Array(configs.dropFirst())
                 return Result(
@@ -133,6 +139,18 @@ enum SubscriptionImporter {
                 let built = try ShareLinkToXray.xrayConfig(fromShareLinks: links)
                 return Result(name: built.name, content: built.json, sourceURL: nil, embeddedRoutingDeepLink: nil)
             }
+        }
+
+        // YAML (mihomo) first: its lines contain "://" (proxy
+        // server URLs), so link-line parsing below would shred it
+        // into bogus share links and never reach the YAML branch.
+        if text.contains("proxies:") || text.contains("proxy-groups:") {
+            var routing: String?
+            for line in text.components(separatedBy: .newlines) {
+                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.lowercased().hasPrefix("happ://routing/") { routing = trimmed }
+            }
+            return Result(name: fallbackName, content: text, sourceURL: nil, embeddedRoutingDeepLink: routing)
         }
 
         // Line-oriented body: share links and optional happ://routing embedded lines
@@ -152,11 +170,6 @@ enum SubscriptionImporter {
         if !links.isEmpty {
             let built = try ShareLinkToXray.xrayConfig(fromShareLinks: links)
             return Result(name: built.name, content: built.json, sourceURL: nil, embeddedRoutingDeepLink: routing)
-        }
-
-        // YAML (mihomo) — keep as-is for mihomo core; caller decides core type.
-        if text.contains("proxies:") || text.contains("proxy-groups:") {
-            return Result(name: fallbackName, content: text, sourceURL: nil, embeddedRoutingDeepLink: routing)
         }
 
         throw NSError(
@@ -220,7 +233,18 @@ enum SubscriptionImporter {
     private static func derivedName(from url: URL) -> String {
         let stripped = url.deletingPathExtension().lastPathComponent
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if !stripped.isEmpty, stripped != "/" { return stripped }
+        // Last path segment is usually the subscription token
+        // itself; using it as the display name leaks it onto the
+        // home screen and into screenshots. Generic endpoints too.
+        let generic: Set<String> = ["sub", "subscribe", "subscription", "api", "link", "token", "clash", "singbox", "v2ray"]
+        let looksLikeToken = stripped.count >= 16
+            && stripped.unicodeScalars.allSatisfy {
+                CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_")).contains($0)
+            }
+        if !stripped.isEmpty, stripped != "/",
+           !generic.contains(stripped.lowercased()), !looksLikeToken {
+            return stripped
+        }
         return url.host ?? "Subscription"
     }
 }

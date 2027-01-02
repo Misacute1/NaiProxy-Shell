@@ -231,6 +231,22 @@ private struct DashboardTabView: View {
                     .font(Brand.Font.mono(11))
                     .foregroundStyle(Brand.Color.secondaryText)
             }
+            HStack(spacing: 8) {
+                if let proto = node?.proto {
+                    Text(proto.uppercased())
+                        .font(Brand.Font.mono(9, weight: .semibold))
+                        .foregroundStyle(Brand.Color.neon)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Brand.Color.neon.opacity(0.14), in: Capsule())
+                        .overlay(Capsule().stroke(Brand.Color.neon.opacity(0.35), lineWidth: 0.8))
+                }
+                if tunnel.status == .connected {
+                    Text("已连接")
+                        .font(Brand.Font.mono(9, weight: .semibold))
+                        .foregroundStyle(Brand.Color.secondaryText)
+                }
+            }
             Text(node?.displayName ?? "未选择")
                 .font(Brand.Font.body(17))
                 .foregroundStyle(Brand.Color.primaryText)
@@ -247,12 +263,18 @@ private struct DashboardTabView: View {
         .brandPanel(cornerRadius: 24)
     }
 
+    // Parsing a 100+ node subscription on every 1s tick is wasted
+    // work (Home already caches this; dashboard did not).
+    private static var nodeCache: (key: String, node: XrayNode?)?
     private var currentNode: XrayNode? {
         guard let active = store.active else { return nil }
-        let nodes = XrayNodeCatalog.nodes(from: active.content)
-        guard !nodes.isEmpty else { return nil }
         let tag = XrayNodeSelection.selectedTag(for: active.id)
-        return nodes.first { $0.tag == tag } ?? nodes.first
+        let key = "\(active.id)|\(active.content.count)|\(active.content.hashValue)|\(tag ?? "")"
+        if let cached = Self.nodeCache, cached.key == key { return cached.node }
+        let nodes = XrayNodeCatalog.nodes(from: active.content)
+        let node = nodes.first { $0.tag == tag } ?? nodes.first
+        Self.nodeCache = (key, node)
+        return node
     }
 
     private func row(_ title: String, _ value: String) -> some View {

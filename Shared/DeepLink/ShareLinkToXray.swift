@@ -114,7 +114,7 @@ enum ShareLinkToXray {
 
         if security == "reality" {
             stream["security"] = "reality"
-            reality["serverName"] = q["sni"] ?? q["serverName"] ?? ""
+            reality["serverName"] = q["sni"] ?? q["servername"] ?? ""
             reality["fingerprint"] = q["fp"] ?? "chrome"
             reality["publicKey"] = q["pbk"] ?? ""
             reality["shortId"] = q["sid"] ?? ""
@@ -126,7 +126,7 @@ enum ShareLinkToXray {
             tls["fingerprint"] = q["fp"] ?? "chrome"
             // Self-signed nodes carry insecure=1; dropping it made
             // VLESS+TLS nodes fail cert verification and never connect.
-            tls["allowInsecure"] = truthy(q["insecure"]) || truthy(q["allowInsecure"])
+            tls["allowInsecure"] = truthy(q["insecure"]) || truthy(q["allowinsecure"])
             if let alpn = q["alpn"] { tls["alpn"] = alpn.split(separator: ",").map(String.init) }
             stream["tlsSettings"] = tls
         } else {
@@ -142,7 +142,7 @@ enum ShareLinkToXray {
             ]
         case "grpc":
             stream["grpcSettings"] = [
-                "serviceName": q["serviceName"] ?? q["path"] ?? "",
+                "serviceName": q["servicename"] ?? q["path"] ?? "",
             ]
         case "httpupgrade", "http":
             stream["httpupgradeSettings"] = [
@@ -257,7 +257,7 @@ enum ShareLinkToXray {
             var tls: [String: Any] = [
                 "serverName": q["sni"] ?? q["peer"] ?? host,
                 "fingerprint": q["fp"] ?? "chrome",
-                "allowInsecure": truthy(q["insecure"]) || truthy(q["allowInsecure"]),
+                "allowInsecure": truthy(q["insecure"]) || truthy(q["allowinsecure"]),
             ]
             if let alpn = q["alpn"] { tls["alpn"] = alpn.split(separator: ",").map(String.init) }
             stream["tlsSettings"] = tls
@@ -271,7 +271,7 @@ enum ShareLinkToXray {
                 "headers": ["Host": q["host"] ?? q["sni"] ?? host],
             ]
         case "grpc":
-            stream["grpcSettings"] = ["serviceName": q["serviceName"] ?? q["path"] ?? ""]
+            stream["grpcSettings"] = ["serviceName": q["servicename"] ?? q["path"] ?? ""]
         case "httpupgrade", "http":
             stream["httpupgradeSettings"] = [
                 "path": q["path"] ?? "/",
@@ -391,7 +391,7 @@ enum ShareLinkToXray {
             "security": "tls",
             "tlsSettings": [
                 "serverName": q["sni"] ?? host,
-                "allowInsecure": truthy(q["insecure"]) || truthy(q["allowInsecure"]),
+                "allowInsecure": truthy(q["insecure"]) || truthy(q["allowinsecure"]),
             ],
         ]
         if let obfs = q["obfs"], !obfs.isEmpty {
@@ -419,7 +419,10 @@ enum ShareLinkToXray {
         guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return [:] }
         var dict: [String: String] = [:]
         for item in comps.queryItems ?? [] {
-            dict[item.name] = item.value ?? ""
+            // Panels spell keys SNI / sni / allowInsecure /
+            // allowinsecure interchangeably; normalize to lowercase
+            // (all lookups above use lowercase keys).
+            dict[item.name.lowercased()] = item.value ?? ""
         }
         return dict
     }
@@ -440,7 +443,7 @@ enum ShareLinkToXray {
     /// Panels spell booleans 1 / true / yes interchangeably.
     private static func truthy(_ raw: String?) -> Bool {
         guard let v = raw?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
-        return v == "1" || v == "true" || v == "yes"
+        return v == "1" || v == "true" || v == "yes" || v == "on"
     }
 
     private static func validPort(_ port: Int?) -> Int? {

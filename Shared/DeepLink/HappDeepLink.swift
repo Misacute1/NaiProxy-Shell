@@ -201,7 +201,10 @@ enum HappDeepLink {
     }
 
     static func decodeBase64(_ raw: String) -> Data? {
+        // Wrapped base64 bodies (76-char lines from panels) contain
+        // newlines; Data(base64Encoded:) rejects them outright.
         var s = raw
+            .components(separatedBy: .whitespacesAndNewlines).joined()
             .replacingOccurrences(of: "-", with: "+")
             .replacingOccurrences(of: "_", with: "/")
         let pad = (4 - s.count % 4) % 4
