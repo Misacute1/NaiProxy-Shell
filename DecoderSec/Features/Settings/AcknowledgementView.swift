@@ -22,6 +22,8 @@ struct AcknowledgementView: View {
                 }
             }
         }
+        .scrollContentBackgroundIfAvailable()
+        .background(Brand.Color.void.ignoresSafeArea())
         .navigationTitle("Acknowledgements")
         .navigationBarTitleDisplayMode(.inline)
     }

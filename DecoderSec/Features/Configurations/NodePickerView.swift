@@ -78,6 +78,7 @@ struct NodePickerView: View {
                     .padding(.vertical, 4)
                 }
                 .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selectedTag)
+                .listRowSeparatorTint(Brand.Color.hairline)
                 .listRowBackground(
                     selectedTag == node.tag
                         ? Brand.Color.neon.opacity(0.12)
@@ -98,6 +99,7 @@ struct NodePickerView: View {
             }
         }
         .searchable(text: $searchText, prompt: "搜索节点")
+        .scrollContentBackgroundIfAvailable()
         .background(Brand.Color.void.ignoresSafeArea())
         .navigationTitle("选择节点")
         .navigationBarTitleDisplayMode(.inline)

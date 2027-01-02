@@ -28,7 +28,7 @@ struct LogConsoleView: View {
                             ForEach(Array(tunnel.tunnelLogs.enumerated()), id: \.offset) { index, line in
                                 Text(line)
                                     .font(.system(.caption2, design: .monospaced))
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(Brand.Color.primaryText)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .id(index)
                             }
@@ -46,7 +46,7 @@ struct LogConsoleView: View {
                 }
             }
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(Brand.Color.void.ignoresSafeArea())
         .navigationTitle(String(localized: "Log console"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -97,11 +97,12 @@ private struct ContentUnavailableCompat: View {
         VStack(spacing: 8) {
             Image(systemName: "text.alignleft")
                 .font(.largeTitle)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Brand.Color.neon)
             Text(title).font(.headline)
+                .foregroundStyle(Brand.Color.primaryText)
             Text(subtitle)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Brand.Color.secondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
         }

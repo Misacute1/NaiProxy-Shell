@@ -88,8 +88,13 @@ struct SubscribeSheet: View {
     static func parse(_ raw: String) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        // Fallback for links with spaces/non-ASCII names: encode only
+        // illegal chars. urlFragmentAllowed alone encodes "#" (node
+        // name fragment) and "[]" (IPv6 host), breaking both.
+        var allowed = CharacterSet.urlFragmentAllowed
+        allowed.insert(charactersIn: "#[]")
         let url = URL(string: trimmed)
-            ?? URL(string: trimmed.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? "")
+            ?? URL(string: trimmed.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
         guard let url, let scheme = url.scheme?.lowercased() else { return nil }
         if scheme == "http" || scheme == "https" {
             guard let host = url.host, !host.isEmpty else { return nil }

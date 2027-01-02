@@ -101,6 +101,9 @@ struct HomeView: View {
                     tunnel.refreshTraffic()
                 }
             }
+            .onDisappear {
+                withAnimation(.easeOut(duration: 0.2)) { pulse = false }
+            }
             .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
                 guard tunnel.status == .connected else { return }
                 metricsTick &+= 1

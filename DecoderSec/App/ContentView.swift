@@ -14,6 +14,7 @@ struct ContentView: View {
     @EnvironmentObject private var tunnel: TunnelManager
     @EnvironmentObject private var store: ConfigurationStore
     @EnvironmentObject private var deepLinks: DeepLinkCenter
+    @ObservedObject private var paletteStore = PaletteStore.shared
 
     var body: some View {
         ZStack {
@@ -32,6 +33,7 @@ struct ContentView: View {
 
         }
         .onAppear { Self.applyGlassTabBar() }
+        .onChange(of: paletteStore.palette.accent) { _ in Self.applyGlassTabBar() }
         .brandTheme()
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
@@ -82,6 +84,15 @@ struct ContentView: View {
         appearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialLight)
         appearance.backgroundColor = UIColor.white.withAlphaComponent(0.45)
         appearance.shadowColor = UIColor.white.withAlphaComponent(0.5)
+        let accent = UIColor(PaletteStore.shared.palette.accent.color)
+        let item = UITabBarItemAppearance()
+        item.selected.iconColor = accent
+        item.selected.titleTextAttributes = [.foregroundColor: accent]
+        item.normal.iconColor = UIColor.secondaryLabel
+        item.normal.titleTextAttributes = [.foregroundColor: UIColor.secondaryLabel]
+        appearance.stackedLayoutAppearance = item
+        appearance.inlineLayoutAppearance = item
+        appearance.compactInlineLayoutAppearance = item
         UITabBar.appearance().standardAppearance = appearance
         UITabBar.appearance().scrollEdgeAppearance = appearance
     }
