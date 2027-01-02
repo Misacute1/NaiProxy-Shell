@@ -141,7 +141,7 @@ extension SingBoxNormalizer {
                 }
                 applyStream(&o, stream)
                 converted.append(o); proxyTags.append(tag)
-            case "trojan", "shadowsocks", "socks", "hysteria2", "tuic", "anytls":
+            case "trojan", "shadowsocks", "socks", "hysteria", "hysteria2", "tuic", "anytls":
                 guard let server = (settings["servers"] as? [[String: Any]])?.first else { continue }
                 var o: [String: Any] = [
                     "type": proto == "socks" ? "socks" : proto, "tag": tag,
@@ -188,11 +188,37 @@ extension SingBoxNormalizer {
                         if let mode = tuic["udpRelayMode"] as? String, !mode.isEmpty {
                             o["udp_relay_mode"] = mode
                         }
+                        if (tuic["zeroRttHandshake"] as? Bool) == true {
+                            o["zero_rtt_handshake"] = true
+                        }
+                        if (tuic["disableSNI"] as? Bool) == true {
+                            var t2 = (o["tls"] as? [String: Any]) ?? [:]
+                            t2["disable_sni"] = true
+                            o["tls"] = t2
+                        }
+                    }
+                } else if proto == "hysteria" {
+                    // sing-box hysteria (v1): auth_str + bandwidth
+                    // caps; password key from the Xray shape must
+                    // not leak through (strict decoder).
+                    o.removeValue(forKey: "password")
+                    let auth = server["password"] as? String ?? ""
+                    if !auth.isEmpty { o["auth_str"] = auth }
+                    let tls = (stream["tlsSettings"] as? [String: Any]) ?? [:]
+                    var t: [String: Any] = ["enabled": true, "server_name": tls["serverName"] as? String ?? (server["address"] as? String ?? "")]
+                    if (tls["allowInsecure"] as? Bool) == true { t["insecure"] = true }
+                    if let alpn = tls["alpn"] as? [String], !alpn.isEmpty { t["alpn"] = alpn }
+                    o["tls"] = t
+                    if let hy = stream["hysteriaSettings"] as? [String: Any] {
+                        if let up = intVal(hy["upMbps"]) { o["up_mbps"] = up }
+                        if let down = intVal(hy["downMbps"]) { o["down_mbps"] = down }
+                        if let obfs = hy["obfs"] as? String, !obfs.isEmpty { o["obfs"] = obfs }
                     }
                 } else if proto == "hysteria2" {
                     let tls = (stream["tlsSettings"] as? [String: Any]) ?? [:]
                     var t: [String: Any] = ["enabled": true, "server_name": tls["serverName"] as? String ?? (server["address"] as? String ?? "")]
                     if (tls["allowInsecure"] as? Bool) == true { t["insecure"] = true }
+                    if let alpn = tls["alpn"] as? [String], !alpn.isEmpty { t["alpn"] = alpn }
                     o["tls"] = t
                     if let hy2 = stream["hy2Settings"] as? [String: Any] {
                         if let obfs = hy2["obfs"] as? [String: Any] {

@@ -161,13 +161,24 @@ struct NodePickerView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            Text("\(nodes.count) 个节点 · " + (tunnel.status.isActive ? "点选后自动重连生效" : "点选后连接时生效"))
-                .font(Brand.Font.mono(11))
-                .foregroundStyle(Brand.Color.secondaryText)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(SwiftUI.Color.white.opacity(0.62), in: Capsule())
-                .overlay(Capsule().stroke(Brand.Color.hairline, lineWidth: 0.8))
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(tunnel.status.isActive ? Brand.Color.neon : Brand.Color.secondaryText.opacity(0.45))
+                    .frame(width: 7, height: 7)
+                    .shadow(color: Brand.Color.neon.opacity(tunnel.status.isActive ? 0.55 : 0), radius: 4)
+                Text("\(nodes.count) 个节点 · " + (tunnel.status.isActive ? "点选后自动重连生效" : "点选后连接时生效"))
+                    .font(Brand.Font.mono(11))
+                    .foregroundStyle(Brand.Color.secondaryText)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(SwiftUI.Color.white.opacity(0.62), in: Capsule())
+            .overlay(
+                Capsule().stroke(
+                    LinearGradient(colors: [Brand.Color.neon.opacity(0.55), Brand.Color.hairline],
+                                   startPoint: .leading, endPoint: .trailing),
+                    lineWidth: 0.9)
+            )
                 .padding(.vertical, 8)
         }
     }

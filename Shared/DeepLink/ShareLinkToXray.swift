@@ -91,6 +91,8 @@ enum ShareLinkToXray {
             return try parseSocks(url)
         case "hysteria2", "hy2":
             return try parseHysteria2(url)
+        case "hysteria":
+            return try parseHysteria(url)
         case "tuic":
             return try parseTuic(url)
         case "anytls":
@@ -513,8 +515,9 @@ enum ShareLinkToXray {
             "network": "hysteria2",
             "security": "tls",
             "tlsSettings": [
-                "serverName": q["sni"] ?? host,
+                "serverName": q["sni"] ?? q["peer"] ?? host,
                 "allowInsecure": truthy(q["insecure"]) || truthy(q["allowinsecure"]),
+                "alpn": (q["alpn"] ?? "h3").split(separator: ",").map(String.init),
             ],
         ]
         var hy2: [String: Any] = [:]
@@ -544,6 +547,47 @@ enum ShareLinkToXray {
         return ParsedNode(name: name, outbound: outbound)
     }
 
+    private static func parseHysteria(_ url: URL) throws -> ParsedNode {
+        // hysteria://host:port?protocol=udp&auth=…&peer=sni
+        // &insecure=1&upmbps=100&downmbps=100&alpn=h3#name
+        // Hysteria v1 nodes were dropped as unsupportedScheme.
+        // Xray has no hysteria v1; carried in Xray shape and
+        // mapped by SingBoxNormalizer (use the sing-box core).
+        guard let host = url.host,
+              let port = validPort(url.port ?? 443) else { throw ShareLinkError.invalidURI }
+        let q = queryDict(url)
+        let name = fragmentName(url) ?? host
+        let authUser = decodedCredential(url.user) ?? ""
+        let auth = q["auth"] ?? q["auth_str"] ?? q["authstr"]
+            ?? (decodedCredential(url.password).map { "\(authUser):\($0)" } ?? authUser)
+        var hy: [String: Any] = [:]
+        if let up = q["upmbps"] ?? q["up_mbps"], let v = Int(up), v > 0 { hy["upMbps"] = v }
+        if let down = q["downmbps"] ?? q["down_mbps"], let v = Int(down), v > 0 { hy["downMbps"] = v }
+        if let obfs = q["obfs"], !obfs.isEmpty { hy["obfs"] = obfs }
+        var stream: [String: Any] = [
+            "network": "hysteria",
+            "security": "tls",
+            "tlsSettings": [
+                "serverName": q["peer"] ?? q["sni"] ?? host,
+                "allowInsecure": truthy(q["insecure"]) || truthy(q["allowinsecure"]) || truthy(q["allow_insecure"]),
+                "alpn": (q["alpn"] ?? "h3").split(separator: ",").map(String.init),
+            ],
+        ]
+        if !hy.isEmpty { stream["hysteriaSettings"] = hy }
+        let outbound: [String: Any] = [
+            "protocol": "hysteria",
+            "settings": [
+                "servers": [[
+                    "address": host,
+                    "port": port,
+                    "password": auth,
+                ]]
+            ],
+            "streamSettings": stream,
+        ]
+        return ParsedNode(name: name, outbound: outbound)
+    }
+
     private static func parseTuic(_ url: URL) throws -> ParsedNode {
         // tuic://uuid:password@host:port?congestion_control=bbr
         // &udp_relay_mode=native&alpn=h3&sni=…&allow_insecure=1#name
@@ -561,6 +605,12 @@ enum ShareLinkToXray {
         }
         if let mode = q["udp_relay_mode"] ?? q["udprelaymode"], !mode.isEmpty {
             tuic["udpRelayMode"] = mode
+        }
+        if truthy(q["zero_rtt_handshake"]) || truthy(q["zero-rtt-handshake"]) {
+            tuic["zeroRttHandshake"] = true
+        }
+        if truthy(q["disable_sni"]) || truthy(q["disable-sni"]) {
+            tuic["disableSNI"] = true
         }
         var stream: [String: Any] = [
             "network": "tuic",
