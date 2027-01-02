@@ -191,8 +191,12 @@ private struct DashboardTabView: View {
                     .foregroundStyle(Brand.Color.primaryText)
                 Spacer()
                 Text(store.selectedCore.displayName)
-                    .font(Brand.Font.mono(12, weight: .semibold))
-                    .foregroundStyle(Brand.Color.secondaryText)
+                    .font(Brand.Font.mono(11, weight: .semibold))
+                    .foregroundStyle(Brand.Color.neon)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Brand.Color.neon.opacity(0.14), in: Capsule())
+                    .overlay(Capsule().stroke(Brand.Color.neon.opacity(0.35), lineWidth: 0.8))
             }
             row("连接时长", durationText)
             row("当前配置", store.active?.name ?? "无")
@@ -217,9 +221,16 @@ private struct DashboardTabView: View {
         // Resolve once per render; currentNode was evaluated twice.
         let node = currentNode
         return VStack(alignment: .leading, spacing: 8) {
-            Text("当前节点")
-                .font(Brand.Font.mono(11))
-                .foregroundStyle(Brand.Color.secondaryText)
+            HStack(spacing: 6) {
+                Image(systemName: "globe.asia.australia.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Brand.Color.neon)
+                    .frame(width: 22, height: 22)
+                    .background(Brand.Color.neon.opacity(0.14), in: Circle())
+                Text("当前节点")
+                    .font(Brand.Font.mono(11))
+                    .foregroundStyle(Brand.Color.secondaryText)
+            }
             Text(node?.displayName ?? "未选择")
                 .font(Brand.Font.body(17))
                 .foregroundStyle(Brand.Color.primaryText)

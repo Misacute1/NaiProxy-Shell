@@ -44,13 +44,6 @@ struct NodePickerView: View {
         }
     }
 
-    private func subtitle(for node: XrayNode) -> String {
-        var parts: [String] = []
-        if let proto = node.proto { parts.append(proto.uppercased()) }
-        if let address = node.address, address != node.displayName { parts.append(address) }
-        return parts.joined(separator: " · ")
-    }
-
     var body: some View {
         List {
             ForEach(nodes) { node in
@@ -69,14 +62,24 @@ struct NodePickerView: View {
                             .frame(width: 8, height: 8)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(node.displayName)
+                                .font(Brand.Font.body(15))
                                 .foregroundStyle(Brand.Color.primaryText)
                                 .lineLimit(1)
-                            let sub = subtitle(for: node)
-                            if !sub.isEmpty {
-                                Text(sub)
-                                    .font(.caption)
-                                    .foregroundStyle(Brand.Color.secondaryText)
-                                    .lineLimit(1)
+                            HStack(spacing: 6) {
+                                if let proto = node.proto {
+                                    Text(proto.uppercased())
+                                        .font(Brand.Font.mono(9, weight: .semibold))
+                                        .foregroundStyle(Brand.Color.neon)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Brand.Color.neon.opacity(0.14), in: Capsule())
+                                }
+                                if let address = node.address, address != node.displayName {
+                                    Text(address)
+                                        .font(.caption)
+                                        .foregroundStyle(Brand.Color.secondaryText)
+                                        .lineLimit(1)
+                                }
                             }
                         }
                         Spacer()
@@ -132,9 +135,13 @@ struct NodePickerView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            Text("\(nodes.count) 个节点 · " + (tunnel.status.isActive ? "点选后自动重连生效。" : "点选后连接时生效。"))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            Text("\(nodes.count) 个节点 · " + (tunnel.status.isActive ? "点选后自动重连生效" : "点选后连接时生效"))
+                .font(Brand.Font.mono(11))
+                .foregroundStyle(Brand.Color.secondaryText)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(SwiftUI.Color.white.opacity(0.62), in: Capsule())
+                .overlay(Capsule().stroke(Brand.Color.hairline, lineWidth: 0.8))
                 .padding(.vertical, 8)
         }
     }

@@ -20,10 +20,21 @@ enum ShareLinkToXray {
     static func xrayConfig(fromShareLinks links: [String]) throws -> (name: String, json: String) {
         var outbounds: [[String: Any]] = []
         var names: [String] = []
+        var firstError: Error?
         for link in links {
             let trimmed = link.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
-            let node = try parseNode(trimmed)
+            // One unsupported / malformed node (tuic, anytls, a
+            // truncated line) must not fail the whole subscription:
+            // skip it and keep every node we can parse. Only when
+            // nothing parses do we surface the first error.
+            let node: ParsedNode
+            do {
+                node = try parseNode(trimmed)
+            } catch {
+                if firstError == nil { firstError = error }
+                continue
+            }
             var outbound = node.outbound
             // Keep the subscription's original node name (fragment / ps)
             // so the node picker can show it instead of the server address.
@@ -37,7 +48,7 @@ enum ShareLinkToXray {
             names.append(node.name)
         }
         guard !outbounds.isEmpty else {
-            throw ShareLinkError.empty
+            throw firstError ?? ShareLinkError.empty
         }
         outbounds.append(["tag": "direct", "protocol": "freedom"])
         outbounds.append(["tag": "block", "protocol": "blackhole"])
@@ -113,6 +124,9 @@ enum ShareLinkToXray {
             stream["security"] = "tls"
             tls["serverName"] = q["sni"] ?? host
             tls["fingerprint"] = q["fp"] ?? "chrome"
+            // Self-signed nodes carry insecure=1; dropping it made
+            // VLESS+TLS nodes fail cert verification and never connect.
+            tls["allowInsecure"] = truthy(q["insecure"]) || truthy(q["allowInsecure"])
             if let alpn = q["alpn"] { tls["alpn"] = alpn.split(separator: ",").map(String.init) }
             stream["tlsSettings"] = tls
         } else {
@@ -243,7 +257,7 @@ enum ShareLinkToXray {
             var tls: [String: Any] = [
                 "serverName": q["sni"] ?? q["peer"] ?? host,
                 "fingerprint": q["fp"] ?? "chrome",
-                "allowInsecure": q["insecure"] == "1" || q["allowInsecure"] == "1",
+                "allowInsecure": truthy(q["insecure"]) || truthy(q["allowInsecure"]),
             ]
             if let alpn = q["alpn"] { tls["alpn"] = alpn.split(separator: ",").map(String.init) }
             stream["tlsSettings"] = tls
@@ -348,7 +362,7 @@ enum ShareLinkToXray {
         guard let host = url.host, let port = validPort(url.port ?? 1080) else { throw ShareLinkError.invalidURI }
         let name = fragmentName(url) ?? host
         var users: [[String: Any]] = []
-        if let user = decodedCredential(url.user) {
+        if let user = decodedCredential(url.user), !user.isEmpty {
             users.append([
                 "user": user,
                 "pass": decodedCredential(url.password) ?? "",
@@ -377,7 +391,7 @@ enum ShareLinkToXray {
             "security": "tls",
             "tlsSettings": [
                 "serverName": q["sni"] ?? host,
-                "allowInsecure": (q["insecure"] == "1"),
+                "allowInsecure": truthy(q["insecure"]) || truthy(q["allowInsecure"]),
             ],
         ]
         if let obfs = q["obfs"], !obfs.isEmpty {
@@ -421,6 +435,12 @@ enum ShareLinkToXray {
     private static func decodedCredential(_ raw: String?) -> String? {
         guard let raw else { return nil }
         return raw.removingPercentEncoding ?? raw
+    }
+
+    /// Panels spell booleans 1 / true / yes interchangeably.
+    private static func truthy(_ raw: String?) -> Bool {
+        guard let v = raw?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
+        return v == "1" || v == "true" || v == "yes"
     }
 
     private static func validPort(_ port: Int?) -> Int? {
