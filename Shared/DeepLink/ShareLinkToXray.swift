@@ -111,7 +111,11 @@ enum ShareLinkToXray {
         }
         let q = queryDict(url)
         let name = fragmentName(url) ?? host
-        let security = (q["security"] ?? q["encryption"] ?? "none").lowercased()
+        // encryption= carries the VLESS-encryption payload, not the
+        // transport security; using it as the security fallback
+        // misclassified plain links. Old panels spell TLS "xtls".
+        var security = (q["security"] ?? "none").lowercased()
+        if security == "xtls" { security = "tls" }
         var stream: [String: Any] = [
             "network": (q["type"] ?? q["network"] ?? "tcp").lowercased(),
         ]
@@ -147,9 +151,7 @@ enum ShareLinkToXray {
                 "headers": ["Host": q["host"] ?? host],
             ]
         case "grpc":
-            stream["grpcSettings"] = [
-                "serviceName": q["servicename"] ?? q["path"] ?? "",
-            ]
+            stream["grpcSettings"] = grpcSettings(q)
         case "httpupgrade":
             stream["httpupgradeSettings"] = [
                 "path": q["path"] ?? "/",
@@ -265,7 +267,22 @@ enum ShareLinkToXray {
                 "headers": ["Host": (obj["host"] as? String) ?? host],
             ]
         case "grpc":
-            stream["grpcSettings"] = ["serviceName": (obj["path"] as? String) ?? ""]
+            // VMess JSON puts the gRPC authority in "host"; dropping
+            // it dialed with the wrong :authority and CDN-fronted
+            // gRPC nodes were rejected.
+            var grpc: [String: Any] = ["serviceName": (obj["path"] as? String) ?? ""]
+            if let authority = obj["host"] as? String, !authority.isEmpty {
+                grpc["authority"] = authority
+            }
+            stream["grpcSettings"] = grpc
+        case "xhttp", "splithttp":
+            // VMess xhttp was missing entirely (VLESS/Trojan had it):
+            // the core dialed bare TCP at an xhttp server.
+            stream["xhttpSettings"] = [
+                "path": (obj["path"] as? String) ?? "/",
+                "host": (obj["host"] as? String) ?? host,
+                "mode": (obj["mode"] as? String) ?? "auto",
+            ]
         case "httpupgrade":
             stream["httpupgradeSettings"] = [
                 "path": (obj["path"] as? String) ?? "/",
@@ -366,7 +383,7 @@ enum ShareLinkToXray {
                 "headers": ["Host": q["host"] ?? q["sni"] ?? host],
             ]
         case "grpc":
-            stream["grpcSettings"] = ["serviceName": q["servicename"] ?? q["path"] ?? ""]
+            stream["grpcSettings"] = grpcSettings(q)
         case "httpupgrade":
             stream["httpupgradeSettings"] = [
                 "path": q["path"] ?? "/",
@@ -389,6 +406,24 @@ enum ShareLinkToXray {
                 "header": ["type": q["headertype"] ?? "none"],
                 "seed": q["seed"] ?? q["path"] ?? "",
             ]
+        case "tcp", "raw":
+            // Trojan headerType=http camouflage (VLESS/VMess already
+            // handled): without tcpSettings the server expecting an
+            // HTTP request head drops the bare TCP dial.
+            if (q["headertype"] ?? "").lowercased() == "http" {
+                let hosts = (q["host"] ?? q["sni"] ?? host).split(separator: ",").map(String.init)
+                stream["tcpSettings"] = [
+                    "header": [
+                        "type": "http",
+                        "request": [
+                            "version": "1.1",
+                            "method": "GET",
+                            "path": [(q["path"] ?? "/")],
+                            "headers": ["Host": hosts],
+                        ],
+                    ],
+                ]
+            }
         default:
             break
         }
@@ -461,9 +496,12 @@ enum ShareLinkToXray {
         // dialed bare SS at a plugin-fronted server and never
         // connected. Keep it for sing-box/mihomo conversion.
         if let plugin, !plugin.isEmpty {
-            let parts = plugin.split(separator: ";", maxSplits: 1).map(String.init)
-            server["plugin"] = parts[0]
-            if parts.count > 1 { server["plugin_opts"] = parts[1] }
+            // SIP002 escapes ; = and \ inside plugin opts with a
+            // backslash; splitting naively cut opts at an escaped
+            // semicolon and passed the backslashes to the core.
+            let parts = splitEscaped(plugin)
+            server["plugin"] = unescapePlugin(parts[0])
+            if parts.count > 1 { server["plugin_opts"] = unescapePlugin(parts[1]) }
         }
         let outbound: [String: Any] = [
             "protocol": "shadowsocks",
@@ -682,6 +720,60 @@ enum ShareLinkToXray {
     }
 
     // MARK: - Utils
+
+    /// gRPC share links carry mode=gun|multi and authority=…;
+    /// dropping them dialed gun mode with the dial host as
+    /// :authority, which multi-mode / CDN-fronted servers reject.
+    private static func grpcSettings(_ q: [String: String]) -> [String: Any] {
+        var grpc: [String: Any] = [
+            "serviceName": q["servicename"] ?? q["path"] ?? "",
+        ]
+        if (q["mode"] ?? "").lowercased() == "multi" { grpc["multiMode"] = true }
+        if let authority = q["authority"] ?? q["host"], !authority.isEmpty {
+            grpc["authority"] = authority
+        }
+        return grpc
+    }
+
+    private static func splitEscaped(_ value: String) -> [String] {
+        var parts: [String] = []
+        var current = ""
+        var escaped = false
+        for ch in value {
+            if escaped {
+                current.append("\\")
+                current.append(ch)
+                escaped = false
+            } else if ch == "\\" {
+                escaped = true
+            } else if ch == ";" && parts.isEmpty {
+                parts.append(current)
+                current = ""
+            } else {
+                current.append(ch)
+            }
+        }
+        if escaped { current.append("\\") }
+        parts.append(current)
+        return parts
+    }
+
+    private static func unescapePlugin(_ value: String) -> String {
+        var out = ""
+        var escaped = false
+        for ch in value {
+            if escaped {
+                out.append(ch)
+                escaped = false
+            } else if ch == "\\" {
+                escaped = true
+            } else {
+                out.append(ch)
+            }
+        }
+        if escaped { out.append("\\") }
+        return out
+    }
 
     private static func queryDict(_ url: URL) -> [String: String] {
         guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return [:] }

@@ -32,6 +32,7 @@ struct ConfigurationsView: View {
     @State private var isRefreshingAll = false
     @State private var pendingNodeConfig: Configuration?
     @State private var quickConnecting = false
+    @State private var searchText = ""
 
     private var activeID: UUID? { store.activeIDByCoreType[store.selectedCore] }
 
@@ -142,13 +143,39 @@ struct ConfigurationsView: View {
             }
     }
 
+    private var filteredConfigurations: [Configuration] {
+        let all = store.configurationsForSelectedCore
+        let query = searchText.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return all }
+        return all.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
     private var mainList: some View {
         List {
-            ForEach(store.configurationsForSelectedCore) { config in
+            ForEach(filteredConfigurations) { config in
                 configRow(config)
             }
         }
-        .overlay { emptyOverlay }
+        .searchable(text: $searchText, prompt: "搜索配置")
+        .overlay {
+            if filteredConfigurations.isEmpty && !searchText.isEmpty
+                && !store.configurationsForSelectedCore.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 24))
+                        .foregroundStyle(Brand.Color.neon)
+                    Text("没有找到配置")
+                        .font(.headline)
+                    Text("换个名字试试，或清空搜索。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(20)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+            } else {
+                emptyOverlay
+            }
+        }
 
         .scrollContentBackgroundIfAvailable()
         .background(Brand.Color.void.ignoresSafeArea())
