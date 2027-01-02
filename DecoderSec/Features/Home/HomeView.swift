@@ -101,7 +101,7 @@ struct HomeView: View {
                 VStack(spacing: 0) {
                     header
                     ScrollView {
-                        VStack(spacing: 16) {
+                        VStack(spacing: 18) {
                             topCard
                             ForEach(groups) { group in
                                 groupCard(group)
@@ -110,9 +110,9 @@ struct HomeView: View {
                                 emptyGuide
                             }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 4)
-                        .padding(.bottom, 28)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 6)
+                        .padding(.bottom, 110)
                     }
                 }
             }
@@ -246,7 +246,7 @@ struct HomeView: View {
                     .disabled(!tunnel.isReady || store.active == nil || switching)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.vertical, 16)
 
             rowDivider
 
@@ -260,7 +260,7 @@ struct HomeView: View {
                         .font(Brand.Font.callout(16))
                         .foregroundStyle(Brand.Color.primaryText)
                     Spacer()
-                    Text(modeStore.mode.label)
+                    Text("\(modeStore.mode.label) · \(store.selectedCore.displayName)")
                         .font(Brand.Font.callout(14))
                         .foregroundStyle(Brand.Color.secondaryText)
                     Image(systemName: "chevron.right")
@@ -268,7 +268,7 @@ struct HomeView: View {
                         .foregroundStyle(Brand.Color.secondaryText)
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.vertical, 16)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -299,13 +299,13 @@ struct HomeView: View {
                         .overlay(Circle().stroke(Brand.Color.hairline, lineWidth: 1.2))
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.vertical, 16)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(testingAll || allNodes.isEmpty)
         }
-        .brandPanel(cornerRadius: 24)
+        .brandPanel(cornerRadius: 28)
     }
 
     private var rowDivider: some View {
@@ -406,7 +406,7 @@ struct HomeView: View {
                 .accessibilityLabel("分组信息")
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 13)
+            .padding(.vertical, 15)
 
             if !isCollapsed {
                 if group.nodes.isEmpty {
@@ -424,7 +424,7 @@ struct HomeView: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 13)
+                    .padding(.vertical, 15)
                 } else {
                     ForEach(group.nodes) { node in
                         Divider().background(Brand.Color.hairline.opacity(0.5))
@@ -434,7 +434,7 @@ struct HomeView: View {
                 }
             }
         }
-        .brandPanel(cornerRadius: 24)
+        .brandPanel(cornerRadius: 28)
         .animation(.easeInOut(duration: 0.22), value: isCollapsed)
     }
 
@@ -475,7 +475,7 @@ struct HomeView: View {
             .accessibilityLabel("节点信息")
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.vertical, 12)
         .background(
             selected ? Brand.Color.neon.opacity(0.13) : Color.clear,
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -544,7 +544,7 @@ struct HomeView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity)
-        .brandPanel(cornerRadius: 24)
+        .brandPanel(cornerRadius: 28)
     }
 
     // MARK: Sheets
@@ -554,7 +554,6 @@ struct HomeView: View {
             VStack(spacing: 10) {
                 ForEach(ProxyMode.allCases) { mode in
                     Button {
-                        showRouting = false
                         applyMode(mode)
                     } label: {
                         HStack {
@@ -574,7 +573,33 @@ struct HomeView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                Text("规则走分流，全局全部走节点，直连全部直连。已连接时切换会自动重连生效。")
+                Text("内核")
+                    .font(Brand.Font.callout(14))
+                    .foregroundStyle(Brand.Color.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 10)
+                ForEach(CoreType.allCases) { core in
+                    Button {
+                        applyCore(core)
+                    } label: {
+                        HStack {
+                            Text(core.displayName)
+                                .font(Brand.Font.callout(16))
+                                .foregroundStyle(Brand.Color.primaryText)
+                            Spacer()
+                            if store.selectedCore == core {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(Brand.Color.neon)
+                            }
+                        }
+                        .padding(16)
+                        .brandPanel(cornerRadius: 18)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Text("规则走分流，全局全部走节点，直连全部直连。已连接时切换路由或内核会自动重连生效。")
                     .font(Brand.Font.body(13))
                     .foregroundStyle(Brand.Color.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -583,7 +608,7 @@ struct HomeView: View {
             }
             .padding(20)
             .background(Brand.Color.void.ignoresSafeArea())
-            .navigationTitle("全局路由")
+            .navigationTitle("全局路由与内核")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -613,7 +638,7 @@ struct HomeView: View {
                         .font(Brand.Font.callout(15))
                         .foregroundStyle(Brand.Color.primaryText)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
+                        .padding(.vertical, 15)
                         .glassCapsule()
                 }
                 .buttonStyle(.plain)
@@ -652,7 +677,7 @@ struct HomeView: View {
                             .font(Brand.Font.callout(15))
                             .foregroundStyle(Brand.Color.primaryText)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
+                            .padding(.vertical, 15)
                             .glassCapsule()
                     }
                     .buttonStyle(.plain)
@@ -745,6 +770,23 @@ struct HomeView: View {
             await tunnel.setEnabled(false, configuration: active)
             await tunnel.waitForTerminalStatus()
             await tunnel.setEnabled(true, configuration: active)
+        }
+    }
+
+    private func applyCore(_ core: CoreType) {
+        guard store.selectedCore != core else { return }
+        let wasActive = tunnel.status.isActive
+        Task { @MainActor in
+            switching = true
+            defer { switching = false }
+            if wasActive {
+                await tunnel.setEnabled(false, configuration: store.active)
+                await tunnel.waitForTerminalStatus()
+            }
+            store.selectedCore = core
+            if wasActive, let active = store.active {
+                await tunnel.setEnabled(true, configuration: active)
+            }
         }
     }
 
