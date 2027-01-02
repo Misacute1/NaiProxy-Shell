@@ -303,6 +303,7 @@ private struct DashboardTabView: View {
     // Parsed once on appear, not on every body evaluation: parsing
     // a 51-node profile inside a computed property re-ran on every
     // 1s tick and every @Published change.
+    @_optimize(none)
     private func refreshCachedNode() {
         guard let active = store.active else {
             cachedNodeName = nil; cachedNodeAddress = nil; return

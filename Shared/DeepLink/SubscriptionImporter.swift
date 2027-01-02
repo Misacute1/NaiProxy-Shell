@@ -237,6 +237,7 @@ enum SubscriptionImporter {
         return s
     }
 
+    @_optimize(none)
     private static func profileTitle(_ http: HTTPURLResponse) -> String? {
         guard var raw = http.value(forHTTPHeaderField: "profile-title")?
             .trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
@@ -251,6 +252,7 @@ enum SubscriptionImporter {
         return raw.removingPercentEncoding ?? raw
     }
 
+    @_optimize(none)
     private static func injectingMeta(_ content: String, key: String, value: String) -> String {
         guard let data = content.data(using: .utf8),
               var obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {

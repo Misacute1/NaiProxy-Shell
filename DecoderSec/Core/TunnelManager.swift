@@ -97,6 +97,7 @@ final class TunnelManager: ObservableObject {
     /// Re-read NEVPNStatus straight from the system manager and apply
     /// it immediately. Connected stops every spinner; this is the
     /// single funnel for notification, foreground and post-start sync.
+    @_optimize(none)
     func syncStatusFromSystem() {
         guard let m = manager else {
             Task { await reload() }
@@ -105,6 +106,7 @@ final class TunnelManager: ObservableObject {
         applyStatus(m.connection.status)
     }
 
+    @_optimize(none)
     private func applyStatus(_ newStatus: NEVPNStatus) {
         let previous = status
         if status != newStatus { status = newStatus }
@@ -129,6 +131,7 @@ final class TunnelManager: ObservableObject {
         }
     }
 
+    @_optimize(none)
     func noteLatencyDiagnostic(_ text: String) {
         latencyDiagnostic = text
     }
@@ -173,12 +176,20 @@ final class TunnelManager: ObservableObject {
         // the switch task never finished and the spinner never
         // stopped. Race two unstructured tasks through a one-shot
         // continuation instead; the loser finishes whenever it likes.
-        await withCheckedContinuation { continuation in
-            let box = TimeoutResumeBox(continuation)
-            Task { box.resume(await operation()) }
+        await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+            let lock = NSLock()
+            var resumed = false
+            let resumeOnce: (T?) -> Void = { value in
+                lock.lock()
+                let first = !resumed
+                resumed = true
+                lock.unlock()
+                if first { continuation.resume(returning: value) }
+            }
+            Task { resumeOnce(await operation()) }
             Task {
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                box.resume(nil)
+                resumeOnce(nil)
             }
         }
     }
@@ -610,21 +621,6 @@ final class TunnelManager: ObservableObject {
             return "VPN is not available for this install. Resign the full IPA with a provisioning profile that includes Network Extension packet-tunnel, or use a Lite IPA for config browsing."
         }
         return text
-    }
-}
-
-/// One-shot resume for the timeout race; the losing task's late
-/// result is dropped instead of double-resuming the continuation.
-private final class TimeoutResumeBox<T> {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<T?, Never>?
-    init(_ continuation: CheckedContinuation<T?, Never>) { self.continuation = continuation }
-    func resume(_ value: T?) {
-        lock.lock()
-        let c = continuation
-        continuation = nil
-        lock.unlock()
-        c?.resume(returning: value)
     }
 }
 

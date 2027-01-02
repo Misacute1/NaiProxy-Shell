@@ -117,6 +117,7 @@ struct DiagnosticsView: View {
         }
     }
 
+    @_optimize(none)
     private var currentNodeName: String {
         guard let active = store.active else { return "无" }
         let tag = XrayNodeSelection.selectedTag(for: active.id)

@@ -1157,6 +1157,7 @@ struct HomeView: View {
             .lowercased()
     }
 
+    @_optimize(none)
     private static func subscriptionTitle(config: ConfigSnapshot, nodes: [SRNode]) -> String {
         // Real subscription remark name (profile-title) wins; never
         // a domain when the remark is known.
@@ -1188,6 +1189,7 @@ struct HomeView: View {
         return "订阅"
     }
 
+    @_optimize(none)
     private static func metaValue(_ content: String, key: String) -> String? {
         guard let data = content.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
@@ -1196,6 +1198,7 @@ struct HomeView: View {
 
     /// Shadowrocket-style traffic line, only from real
     /// subscription-userinfo values; nothing invented when absent.
+    @_optimize(none)
     private static func subscriptionSubtitle(content: String) -> String? {
         guard let info = metaValue(content, key: "decoderUserInfo") else { return nil }
         var fields: [String: Int64] = [:]
