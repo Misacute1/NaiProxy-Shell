@@ -108,6 +108,8 @@ enum ShareLinkToXray {
             return try parseSSH(url)
         case "anytls":
             return try parseAnyTLS(url)
+        case "http", "https":
+            return try parseHTTPProxy(url, tls: scheme == "https")
         default:
             throw ShareLinkError.unsupportedScheme(scheme)
         }
@@ -891,6 +893,33 @@ enum ShareLinkToXray {
             ]]],
             "streamSettings": ["network": "tcp"],
         ]
+        return ParsedNode(name: fragmentName(url) ?? host, outbound: outbound)
+    }
+
+    private static func parseHTTPProxy(_ url: URL, tls: Bool) throws -> ParsedNode {
+        // http://user:pass@host:port#name / https://… — plain HTTP
+        // proxy nodes were dropped as unsupportedScheme. Xray speaks
+        // protocol "http"; SingBoxNormalizer maps to sing-box http.
+        guard let host = url.host,
+              let port = validPort(url.port ?? (tls ? 443 : 8080)) else { throw ShareLinkError.invalidURI }
+        var server: [String: Any] = ["address": host, "port": port]
+        if let user = decodedCredential(url.user), !user.isEmpty {
+            server["users"] = [["user": user, "pass": decodedCredential(url.password) ?? ""]]
+        }
+        var outbound: [String: Any] = [
+            "protocol": "http",
+            "settings": ["servers": [server]],
+        ]
+        if tls {
+            let q = queryDict(url)
+            outbound["streamSettings"] = [
+                "network": "tcp", "security": "tls",
+                "tlsSettings": [
+                    "serverName": q["sni"] ?? host,
+                    "allowInsecure": truthy(q["insecure"]) || truthy(q["allowinsecure"]),
+                ] as [String: Any],
+            ]
+        }
         return ParsedNode(name: fragmentName(url) ?? host, outbound: outbound)
     }
 

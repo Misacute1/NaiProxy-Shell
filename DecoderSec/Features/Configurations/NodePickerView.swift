@@ -46,6 +46,18 @@ struct NodePickerView: View {
         }
     }
 
+    /// Long protocol names overflow the capsule next to the
+    /// address; show the spelling users actually search by.
+    private static func protoLabel(_ proto: String) -> String {
+        switch proto.lowercased() {
+        case "shadowsocks": return "SS"
+        case "wireguard": return "WG"
+        case "hysteria2": return "HY2"
+        case "hysteria": return "HY"
+        default: return proto.uppercased()
+        }
+    }
+
     var body: some View {
         List {
             ForEach(nodes) { node in
@@ -73,7 +85,7 @@ struct NodePickerView: View {
                                 .lineLimit(1)
                             HStack(spacing: 6) {
                                 if let proto = node.proto {
-                                    Text(proto.uppercased())
+                                    Text(Self.protoLabel(proto))
                                         .font(Brand.Font.mono(9, weight: .semibold))
                                         .foregroundStyle(Brand.Color.neon)
                                         .padding(.horizontal, 6)

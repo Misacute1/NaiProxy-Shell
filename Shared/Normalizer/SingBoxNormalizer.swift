@@ -141,7 +141,7 @@ extension SingBoxNormalizer {
                 }
                 applyStream(&o, stream)
                 converted.append(o); proxyTags.append(tag)
-            case "trojan", "shadowsocks", "socks", "hysteria", "hysteria2", "tuic", "anytls", "wireguard", "ssh":
+            case "trojan", "shadowsocks", "socks", "hysteria", "hysteria2", "tuic", "anytls", "wireguard", "ssh", "http":
                 guard let server = (settings["servers"] as? [[String: Any]])?.first else { continue }
                 var o: [String: Any] = [
                     "type": proto == "socks" ? "socks" : proto, "tag": tag,
@@ -239,6 +239,39 @@ extension SingBoxNormalizer {
                             o["tls"] = t2
                         }
                     }
+                } else if proto == "wireguard" {
+                    // The Xray shape carries the private key in
+                    // server.password and peer data in
+                    // streamSettings.wireguardSettings; falling
+                    // through to applyStream left a stray "password"
+                    // key (strict decoder rejects the config) and
+                    // none of the fields sing-box actually needs.
+                    o.removeValue(forKey: "password")
+                    o["private_key"] = server["password"] as? String ?? ""
+                    let wg = (stream["wireguardSettings"] as? [String: Any]) ?? [:]
+                    o["peer_public_key"] = wg["publicKey"] as? String ?? ""
+                    if let addrs = wg["localAddress"] as? [String], !addrs.isEmpty {
+                        o["local_address"] = addrs
+                    }
+                    if let psk = wg["preSharedKey"] as? String, !psk.isEmpty {
+                        o["pre_shared_key"] = psk
+                    }
+                    if let mtu = intVal(wg["mtu"]) { o["mtu"] = mtu }
+                    if let raw = wg["reserved"] as? [Any] {
+                        let reserved = raw.compactMap { intVal($0) }
+                        if reserved.count == 3 { o["reserved"] = reserved }
+                    }
+                } else if proto == "ssh" {
+                    // sing-box ssh wants user+password; applyStream
+                    // dropped the username, so auth always failed.
+                    o["user"] = server["user"] as? String ?? ""
+                } else if proto == "http" {
+                    o.removeValue(forKey: "password")
+                    if let u = (server["users"] as? [[String: Any]])?.first {
+                        o["username"] = u["user"] as? String ?? ""
+                        o["password"] = u["pass"] as? String ?? ""
+                    }
+                    applyStream(&o, stream)
                 } else {
                     applyStream(&o, stream)
                 }
