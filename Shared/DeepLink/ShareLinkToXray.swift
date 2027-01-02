@@ -102,6 +102,10 @@ enum ShareLinkToXray {
             return try parseHysteria(url)
         case "tuic":
             return try parseTuic(url)
+        case "wireguard", "wg":
+            return try parseWireGuard(url)
+        case "ssh":
+            return try parseSSH(url)
         case "anytls":
             return try parseAnyTLS(url)
         default:
@@ -827,6 +831,67 @@ enum ShareLinkToXray {
             ],
         ]
         return ParsedNode(name: name, outbound: outbound)
+    }
+
+    private static func parseWireGuard(_ url: URL) throws -> ParsedNode {
+        // wireguard://privateKey@host:port?publickey=…&address=
+        // 172.16.0.2/32&mtu=1280&reserved=1,2,3#name (v2rayN form).
+        // WireGuard nodes were dropped as unsupportedScheme.
+        // Xray shape carried; SingBoxNormalizer maps to a sing-box
+        // wireguard outbound (use the sing-box core).
+        let privateKey = decodedCredential(url.user) ?? ""
+        guard !privateKey.isEmpty, let host = url.host,
+              let port = validPort(url.port ?? 51820) else { throw ShareLinkError.invalidURI }
+        let q = queryDict(url)
+        guard let publicKey = q["publickey"] ?? q["public_key"], !publicKey.isEmpty else {
+            throw ShareLinkError.invalidURI
+        }
+        var wg: [String: Any] = ["publicKey": publicKey]
+        if let addr = q["address"] ?? q["localaddress"] ?? q["local_address"], !addr.isEmpty {
+            wg["localAddress"] = addr.split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        // sing-box rejects a wireguard outbound without
+        // local_address, which would poison the whole config;
+        // a link without address is unusable anyway.
+        guard (wg["localAddress"] as? [String])?.isEmpty == false else {
+            throw ShareLinkError.invalidURI
+        }
+        if let psk = q["presharedkey"] ?? q["pre_shared_key"] ?? q["psk"], !psk.isEmpty {
+            wg["preSharedKey"] = psk
+        }
+        if let mtu = q["mtu"], let v = Int(mtu), v > 0 { wg["mtu"] = v }
+        if let reserved = q["reserved"], !reserved.isEmpty {
+            let bytes = reserved.split(separator: ",")
+                .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+                .filter { (0...255).contains($0) }
+            if bytes.count == 3 { wg["reserved"] = bytes }
+        }
+        let outbound: [String: Any] = [
+            "protocol": "wireguard",
+            "settings": ["servers": [[
+                "address": host, "port": port, "password": privateKey,
+            ]]],
+            "streamSettings": ["network": "wireguard", "wireguardSettings": wg],
+        ]
+        return ParsedNode(name: fragmentName(url) ?? host, outbound: outbound)
+    }
+
+    private static func parseSSH(_ url: URL) throws -> ParsedNode {
+        // ssh://user:password@host:port#name — dropped before.
+        // SingBoxNormalizer maps to a sing-box ssh outbound.
+        guard let host = url.host,
+              let port = validPort(url.port ?? 22) else { throw ShareLinkError.invalidURI }
+        let outbound: [String: Any] = [
+            "protocol": "ssh",
+            "settings": ["servers": [[
+                "address": host, "port": port,
+                "user": decodedCredential(url.user) ?? "",
+                "password": decodedCredential(url.password) ?? "",
+            ]]],
+            "streamSettings": ["network": "tcp"],
+        ]
+        return ParsedNode(name: fragmentName(url) ?? host, outbound: outbound)
     }
 
     // MARK: - Utils

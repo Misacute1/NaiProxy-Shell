@@ -141,7 +141,7 @@ extension SingBoxNormalizer {
                 }
                 applyStream(&o, stream)
                 converted.append(o); proxyTags.append(tag)
-            case "trojan", "shadowsocks", "socks", "hysteria", "hysteria2", "tuic", "anytls":
+            case "trojan", "shadowsocks", "socks", "hysteria", "hysteria2", "tuic", "anytls", "wireguard", "ssh":
                 guard let server = (settings["servers"] as? [[String: Any]])?.first else { continue }
                 var o: [String: Any] = [
                     "type": proto == "socks" ? "socks" : proto, "tag": tag,

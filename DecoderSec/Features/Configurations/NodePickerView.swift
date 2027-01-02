@@ -79,6 +79,7 @@ struct NodePickerView: View {
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
                                         .background(Brand.Color.neon.opacity(0.14), in: Capsule())
+                                        .overlay(Capsule().stroke(Brand.Color.neon.opacity(0.35), lineWidth: 0.7))
                                 }
                                 if let address = node.address, address != node.displayName {
                                     Text(address)
