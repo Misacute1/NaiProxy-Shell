@@ -51,6 +51,7 @@ struct NodePickerView: View {
     private static func protoLabel(_ proto: String) -> String {
         switch proto.lowercased() {
         case "shadowsocks": return "SS"
+        case "shadowsocksr": return "SSR"
         case "wireguard": return "WG"
         case "hysteria2": return "HY2"
         case "hysteria": return "HY"
@@ -96,9 +97,10 @@ struct NodePickerView: View {
                                 }
                                 if let address = node.address, address != node.displayName {
                                     Text(address)
-                                        .font(.caption)
+                                        .font(Brand.Font.mono(11))
                                         .foregroundStyle(Brand.Color.secondaryText)
                                         .lineLimit(1)
+                                        .truncationMode(.middle)
                                 }
                             }
                         }

@@ -94,6 +94,8 @@ enum ShareLinkToXray {
             return try parseTrojan(url)
         case "ss":
             return try parseShadowsocks(url, raw: link)
+        case "ssr":
+            return try parseShadowsocksR(link)
         case "socks", "socks5", "socks5h":
             return try parseSocks(url)
         case "hysteria2", "hy2":
@@ -626,6 +628,83 @@ enum ShareLinkToXray {
             "settings": ["servers": [server]],
         ]
         return ParsedNode(name: name, outbound: outbound)
+    }
+
+    private static func parseShadowsocksR(_ raw: String) throws -> ParsedNode {
+        // ssr://base64url(host:port:protocol:method:obfs:
+        // base64url(password)/?obfsparam=…&protoparam=…&remarks=…)
+        // shareSchemes already accepted ssr deep links, but there
+        // was no parser: every SSR node in a subscription was
+        // silently dropped. Xray has no ShadowsocksR; carried in
+        // Xray shape and mapped by SingBoxNormalizer (sing-box core).
+        guard let schemeRange = raw.range(of: "://") else { throw ShareLinkError.invalidURI }
+        var payload = String(raw[schemeRange.upperBound...])
+        var fragment: String?
+        if let hash = payload.firstIndex(of: "#") {
+            fragment = String(payload[payload.index(after: hash)...])
+                .removingPercentEncoding
+            payload = String(payload[..<hash])
+        }
+        guard let data = HappDeepLink.decodeBase64(payload),
+              let decoded = String(data: data, encoding: .utf8) else {
+            throw ShareLinkError.invalidURI
+        }
+        let mainAndParams = decoded.split(separator: "?", maxSplits: 1)
+            .map(String.init)
+        var main = mainAndParams[0]
+        if main.hasSuffix("/") { main.removeLast() }
+        // Host may be an IPv6 literal full of colons; the last
+        // five colon-separated fields are fixed, host is the rest.
+        let parts = main.split(separator: ":", omittingEmptySubsequences: false)
+            .map(String.init)
+        guard parts.count >= 6 else { throw ShareLinkError.invalidURI }
+        var host = parts.dropLast(5).joined(separator: ":")
+        if host.hasPrefix("[") && host.hasSuffix("]") {
+            host = String(host.dropFirst().dropLast())
+        }
+        let tail = Array(parts.suffix(5))
+        guard !host.isEmpty, let port = validPort(Int(tail[0])),
+              !tail[1].isEmpty, !tail[2].isEmpty, !tail[3].isEmpty,
+              let password = decodeSSRParam(tail[4]), !password.isEmpty else {
+            throw ShareLinkError.invalidURI
+        }
+        var params: [String: String] = [:]
+        if mainAndParams.count > 1 {
+            for pair in mainAndParams[1].split(separator: "&") {
+                let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
+                if kv.count == 2 {
+                    params[kv[0].lowercased()] = decodeSSRParam(kv[1]) ?? kv[1]
+                }
+            }
+        }
+        var ssr: [String: Any] = [
+            "protocol": tail[1],
+            "obfs": tail[3],
+        ]
+        if let v = params["protoparam"], !v.isEmpty { ssr["protocolParam"] = v }
+        if let v = params["obfsparam"], !v.isEmpty { ssr["obfsParam"] = v }
+        let name = params["remarks"].flatMap { $0.isEmpty ? nil : $0 }
+            ?? fragment.flatMap { $0.isEmpty ? nil : $0 } ?? host
+        let outbound: [String: Any] = [
+            "protocol": "shadowsocksr",
+            "settings": ["servers": [[
+                "address": host, "port": port,
+                "method": tail[2], "password": password,
+            ]]],
+            "streamSettings": ["network": "tcp", "ssrSettings": ssr],
+        ]
+        return ParsedNode(name: name, outbound: outbound)
+    }
+
+    /// SSR inner fields are base64url; some panels leave remarks
+    /// plain. Decode when possible, else percent-decode as-is.
+    private static func decodeSSRParam(_ raw: String) -> String? {
+        if let data = HappDeepLink.decodeBase64(raw),
+           let s = String(data: data, encoding: .utf8), !s.isEmpty {
+            return s
+        }
+        let plain = raw.removingPercentEncoding ?? raw
+        return plain.isEmpty ? nil : plain
     }
 
     private static func parseSocks(_ url: URL) throws -> ParsedNode {

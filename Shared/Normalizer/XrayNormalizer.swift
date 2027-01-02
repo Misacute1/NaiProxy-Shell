@@ -69,7 +69,7 @@ enum XrayNormalizer: JSONCoreNormalizer {
         // so one such node in a mixed subscription killed every
         // node on the Xray core. Drop just those outbounds;
         // routing rules pointing at them remap to the fallback.
-        let singOnly: Set<String> = ["tuic", "anytls", "wireguard", "ssh", "hysteria", "naive"]
+        let singOnly: Set<String> = ["tuic", "anytls", "wireguard", "ssh", "hysteria", "naive", "shadowsocksr"]
         let kept = outbounds.filter {
             !singOnly.contains((($0["protocol"] as? String) ?? "").lowercased())
         }
@@ -82,7 +82,7 @@ enum XrayNormalizer: JSONCoreNormalizer {
             // Our sing-box carrier keys are unknown fields to Xray.
             if var stream = outbound["streamSettings"] as? [String: Any] {
                 for key in ["hy2Settings", "tuicSettings", "hysteriaSettings",
-                            "wireguardSettings", "naiveSettings"] {
+                            "wireguardSettings", "naiveSettings", "ssrSettings"] {
                     stream.removeValue(forKey: key)
                 }
                 outbound["streamSettings"] = stream

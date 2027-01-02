@@ -141,14 +141,32 @@ extension SingBoxNormalizer {
                 }
                 applyStream(&o, stream)
                 converted.append(o); proxyTags.append(tag)
-            case "trojan", "shadowsocks", "socks", "hysteria", "hysteria2", "tuic", "anytls", "wireguard", "ssh", "http", "naive":
+            case "trojan", "shadowsocks", "shadowsocksr", "socks", "hysteria", "hysteria2", "tuic", "anytls", "wireguard", "ssh", "http", "naive":
                 guard let server = (settings["servers"] as? [[String: Any]])?.first else { continue }
                 var o: [String: Any] = [
                     "type": proto == "socks" ? "socks" : proto, "tag": tag,
                     "server": server["address"] as? String ?? "",
                     "server_port": intVal(server["port"]) ?? 443,
                 ]
-                if proto == "shadowsocks" {
+                if proto == "shadowsocksr" {
+                    // sing-box shadowsocksr: method/password plus
+                    // protocol/obfs plugins from ssrSettings.
+                    o["method"] = server["method"] as? String ?? ""
+                    o["password"] = server["password"] as? String ?? ""
+                    let ssr = (stream["ssrSettings"] as? [String: Any]) ?? [:]
+                    if let v = ssr["protocol"] as? String, !v.isEmpty {
+                        o["protocol"] = v
+                    }
+                    if let v = ssr["protocolParam"] as? String, !v.isEmpty {
+                        o["protocol_param"] = v
+                    }
+                    if let v = ssr["obfs"] as? String, !v.isEmpty {
+                        o["obfs"] = v
+                    }
+                    if let v = ssr["obfsParam"] as? String, !v.isEmpty {
+                        o["obfs_param"] = v
+                    }
+                } else if proto == "shadowsocks" {
                     o["method"] = server["method"] as? String ?? ""
                     o["password"] = server["password"] as? String ?? ""
                     if let plugin = server["plugin"] as? String, !plugin.isEmpty {
