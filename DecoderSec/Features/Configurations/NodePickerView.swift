@@ -153,10 +153,10 @@ struct NodePickerView: View {
                     Image(systemName: "ellipsis.circle")
                 }
             }
-            if isSheet {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("完成") { dismiss() }
+                    .opacity(isSheet ? 1 : 0)
+                    .disabled(!isSheet)
             }
         }
         .safeAreaInset(edge: .bottom) {
