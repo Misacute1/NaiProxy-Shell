@@ -76,11 +76,28 @@ enum XrayNodeSelection {
         UserDefaults.standard.set(tag, forKey: key(for: configID))
     }
 
+    static func clearSelection(for configID: UUID) {
+        UserDefaults.standard.removeObject(forKey: key(for: configID))
+    }
+
+    /// Saved tag validated against the current node list. After a
+    /// subscription refresh the old tag may no longer exist; routing
+    /// to a missing outbound silently kills all traffic, so fall
+    /// back to the first node instead.
+    static func validTag(for configID: UUID, content: String) -> String? {
+        let nodes = XrayNodeCatalog.nodes(from: content)
+        if let saved = selectedTag(for: configID),
+           nodes.contains(where: { $0.tag == saved }) {
+            return saved
+        }
+        return nodes.first?.tag
+    }
+
     /// Rewrites routing catch-all / proxy rules to use the chosen outbound tag.
     static func applySelection(to json: String, configID: UUID) -> String {
         let nodes = XrayNodeCatalog.nodes(from: json)
         guard nodes.count > 1 else { return json }
-        let tag = selectedTag(for: configID) ?? nodes.first?.tag ?? "proxy"
+        let tag = validTag(for: configID, content: json) ?? "proxy"
         guard var root = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
             return json
         }

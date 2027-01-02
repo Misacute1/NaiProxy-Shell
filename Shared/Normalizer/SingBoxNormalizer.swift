@@ -87,11 +87,21 @@ extension SingBoxNormalizer {
             let stream = (ob["streamSettings"] as? [String: Any]) ?? [:]
             switch proto {
             case "freedom":
-                converted.append(["type": "direct", "tag": tag == "proxy" ? "direct" : tag])
+                // "proxy" freedom maps to tag "direct", which can collide
+                // with an existing direct outbound; sing-box rejects
+                // duplicate tags, so skip if already present.
+                let directTag = tag == "proxy" ? "direct" : tag
+                if !converted.contains(where: { ($0["tag"] as? String) == directTag }) {
+                    converted.append(["type": "direct", "tag": directTag])
+                }
             case "blackhole":
-                converted.append(["type": "block", "tag": tag])
+                if !converted.contains(where: { ($0["tag"] as? String) == tag }) {
+                    converted.append(["type": "block", "tag": tag])
+                }
             case "dns":
-                converted.append(["type": "dns", "tag": tag])
+                if !converted.contains(where: { ($0["tag"] as? String) == tag }) {
+                    converted.append(["type": "dns", "tag": tag])
+                }
             case "vless", "vmess":
                 guard let vnext = (settings["vnext"] as? [[String: Any]])?.first,
                       let user = (vnext["users"] as? [[String: Any]])?.first else { continue }

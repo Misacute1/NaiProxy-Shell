@@ -20,6 +20,7 @@ struct ConfigurationsView: View {
     @State private var showSubscribe = false
     @State private var isRefreshingAll = false
     @State private var pendingNodeConfig: Configuration?
+    @State private var quickConnecting = false
 
     private var activeID: UUID? { store.activeIDByCoreType[store.selectedCore] }
 
@@ -97,7 +98,7 @@ struct ConfigurationsView: View {
         .refreshable {
             await refreshSubscriptions()
         }
-        .navigationTitle("\(store.selectedCore.displayName) configurations")
+        .navigationTitle("\(store.selectedCore.displayName) 配置")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -173,17 +174,23 @@ struct ConfigurationsView: View {
 
     private func row(for config: Configuration) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: activeID == config.id ? "checkmark.circle.fill" : "circle")
-                .foregroundColor(activeID == config.id ? .accentColor : .secondary)
-                .font(.title3)
-                .onTapGesture {
-                    activate(config)
-                }
+            ZStack {
+                Circle().fill(activeID == config.id ? Brand.Color.neon.opacity(0.18) : Brand.Color.surface)
+                Image(systemName: activeID == config.id ? "checkmark" : "doc.text")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(activeID == config.id ? Brand.Color.neon : Brand.Color.secondaryText)
+            }
+            .frame(width: 36, height: 36)
+            .onTapGesture {
+                activate(config)
+            }
             VStack(alignment: .leading) {
                 Text(config.name)
                     .lineLimit(1)
                 HStack(spacing: 6) {
-                    Text(config.sourceURL ?? String(localized: "Local"))
+                    // Never show the raw subscription URL (it can carry
+                    // a token) in the list.
+                    Text(config.sourceURL != nil ? "订阅" : String(localized: "Local"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -311,9 +318,12 @@ struct ConfigurationsView: View {
 
 
     private func quickConnect(_ config: Configuration) {
+        guard !quickConnecting else { return }
+        quickConnecting = true
         Task { @MainActor in
+            defer { quickConnecting = false }
             if tunnel.status.isActive {
-                await tunnel.setEnabled(false, configuration: store.active)
+                await tunnel.disconnect()
                 await tunnel.waitForTerminalStatus()
             }
             store.setActive(config)

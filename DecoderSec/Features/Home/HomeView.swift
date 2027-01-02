@@ -135,15 +135,18 @@ struct HomeView: View {
     private var sessionMetrics: some View {
         HStack(spacing: 16) {
             metricCell(
+                icon: "clock.fill",
                 title: "本次连接",
                 value: sessionDurationText
             )
             metricCell(
-                title: "↓ 下载",
+                icon: "arrow.down.circle.fill",
+                title: "下载",
                 value: speedText(tunnel.tunnelTraffic.downSpeed, total: tunnel.tunnelTraffic.down, available: tunnel.tunnelTraffic.available)
             )
             metricCell(
-                title: "↑ 上传",
+                icon: "arrow.up.circle.fill",
+                title: "上传",
                 value: speedText(tunnel.tunnelTraffic.upSpeed, total: tunnel.tunnelTraffic.up, available: tunnel.tunnelTraffic.available)
             )
         }
@@ -153,11 +156,16 @@ struct HomeView: View {
         .onAppear { tunnel.refreshTraffic() }
     }
 
-    private func metricCell(title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(Brand.Font.mono(10))
-                .foregroundStyle(Brand.Color.secondaryText)
+    private func metricCell(icon: String, title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Brand.Color.neon)
+                Text(title)
+                    .font(Brand.Font.mono(10))
+                    .foregroundStyle(Brand.Color.secondaryText)
+            }
             Text(value)
                 .font(Brand.Font.mono(12, weight: .semibold))
                 .foregroundStyle(Brand.Color.primaryText)
@@ -168,6 +176,8 @@ struct HomeView: View {
     }
 
     private var sessionDurationText: String {
+        // Don't keep showing the last session's duration after disconnect.
+        guard tunnel.status == .connected else { return "—" }
         let seconds: Int
         if let connectedAt = tunnel.connectedAt {
             seconds = max(0, Int(Date().timeIntervalSince(connectedAt)))
@@ -226,9 +236,14 @@ struct HomeView: View {
 
     private var brandHero: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("代理")
-                .font(.system(size: 44, weight: .bold, design: .rounded))
-                .foregroundStyle(Brand.Color.primaryText)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("代理")
+                    .font(.system(size: 44, weight: .bold, design: .rounded))
+                    .foregroundStyle(Brand.Color.primaryText)
+                Image(systemName: "sparkles")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Brand.Color.neon)
+            }
             Text(Brand.displayName)
                 .font(Brand.Font.callout(15))
                 .foregroundStyle(Brand.Color.secondaryText)
@@ -241,10 +256,18 @@ struct HomeView: View {
 
     private var statusLine: some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(statusColor)
-                .frame(width: 8, height: 8)
-                .neonGlow(radius: 5, opacity: tunnel.status == .connected ? 0.8 : 0.15)
+            ZStack {
+                if tunnel.status == .connected {
+                    Circle()
+                        .stroke(Brand.Color.neon.opacity(pulse ? 0.0 : 0.45), lineWidth: 2)
+                        .frame(width: pulse ? 22 : 10, height: pulse ? 22 : 10)
+                }
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 8, height: 8)
+                    .neonGlow(radius: 5, opacity: tunnel.status == .connected ? 0.8 : 0.15)
+            }
+            .frame(width: 22, height: 22)
 
             Text(statusText)
                 .font(Brand.Font.mono(12, weight: .semibold))

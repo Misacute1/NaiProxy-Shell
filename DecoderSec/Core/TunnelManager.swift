@@ -130,6 +130,19 @@ final class TunnelManager: ObservableObject {
         }
     }
 
+    /// Disconnect without needing an active configuration.
+    /// setEnabled(false, configuration: nil) used to bail out with an
+    /// error and leave the tunnel running.
+    func disconnect() async {
+        pendingReconnect = false
+        coreRunning = false
+        do {
+            try await disableTunnel()
+        } catch {
+            lastError = Self.userFacingError(error)
+        }
+    }
+
     func reconnect() async {
         guard manager != nil, status.isActive else { return }
         do {
@@ -190,7 +203,7 @@ final class TunnelManager: ObservableObject {
                 var routing = (root["routing"] as? [String: Any]) ?? [:]
                 routing["rules"] = [[
                     "type": "field",
-                    "outboundTag": mode == .direct ? "direct" : (XrayNodeSelection.selectedTag(for: configuration.id) ?? "proxy"),
+                    "outboundTag": mode == .direct ? "direct" : (XrayNodeSelection.validTag(for: configuration.id, content: configuration.content) ?? "proxy"),
                     "network": "tcp,udp",
                 ]]
                 root["routing"] = routing

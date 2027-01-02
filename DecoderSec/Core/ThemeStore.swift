@@ -5,11 +5,15 @@ import UIKit
 final class ThemeStore: ObservableObject {
     static let shared = ThemeStore()
     @Published var glassOpacity: Double {
-        didSet { UserDefaults.standard.set(glassOpacity, forKey: "decoder.glassOpacity") }
+        didSet {
+            let clamped = min(1.0, max(0.15, glassOpacity))
+            if clamped != glassOpacity { glassOpacity = clamped; return }
+            UserDefaults.standard.set(glassOpacity, forKey: "decoder.glassOpacity")
+        }
     }
     private init() {
         let saved = UserDefaults.standard.object(forKey: "decoder.glassOpacity") as? Double
-        glassOpacity = saved ?? 0.82
+        glassOpacity = min(1.0, max(0.15, saved ?? 0.82))
     }
 }
 

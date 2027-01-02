@@ -121,10 +121,15 @@ private struct DashboardTabView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("仪表盘")
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
-                        .foregroundStyle(Brand.Color.primaryText)
-                        .padding(.top, 56)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("仪表盘")
+                            .font(.system(size: 34, weight: .bold, design: .rounded))
+                            .foregroundStyle(Brand.Color.primaryText)
+                        Image(systemName: "chart.bar.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Brand.Color.neon)
+                    }
+                    .padding(.top, 56)
 
                     statusCard
                     speedCard
@@ -168,9 +173,9 @@ private struct DashboardTabView: View {
 
     private var speedCard: some View {
         HStack(spacing: 16) {
-            metric("↓ 下载速度", speedText(tunnel.tunnelTraffic.downSpeed), "总量 " + bytesText(tunnel.tunnelTraffic.down))
+            metric("arrow.down.circle.fill", "下载速度", speedText(tunnel.tunnelTraffic.downSpeed), "总量 " + bytesText(tunnel.tunnelTraffic.down))
             Divider().frame(height: 52)
-            metric("↑ 上传速度", speedText(tunnel.tunnelTraffic.upSpeed), "总量 " + bytesText(tunnel.tunnelTraffic.up))
+            metric("arrow.up.circle.fill", "上传速度", speedText(tunnel.tunnelTraffic.upSpeed), "总量 " + bytesText(tunnel.tunnelTraffic.up))
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -219,11 +224,16 @@ private struct DashboardTabView: View {
         }
     }
 
-    private func metric(_ title: String, _ value: String, _ sub: String) -> some View {
+    private func metric(_ icon: String, _ title: String, _ value: String, _ sub: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(Brand.Font.mono(11))
-                .foregroundStyle(Brand.Color.secondaryText)
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Brand.Color.neon)
+                Text(title)
+                    .font(Brand.Font.mono(11))
+                    .foregroundStyle(Brand.Color.secondaryText)
+            }
             Text(value)
                 .font(Brand.Font.mono(16, weight: .semibold))
                 .foregroundStyle(Brand.Color.primaryText)

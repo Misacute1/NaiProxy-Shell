@@ -16,8 +16,7 @@ struct NodePickerView: View {
 
     init(configuration: Configuration) {
         self.configuration = configuration
-        _selectedTag = State(initialValue: XrayNodeSelection.selectedTag(for: configuration.id)
-            ?? XrayNodeCatalog.nodes(from: configuration.content).first?.tag
+        _selectedTag = State(initialValue: XrayNodeSelection.validTag(for: configuration.id, content: configuration.content)
             ?? "proxy")
     }
 
@@ -55,11 +54,15 @@ struct NodePickerView: View {
                             .frame(width: 8, height: 8)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(node.displayName)
-                                .foregroundStyle(.primary)
-                            Text(subtitle(for: node))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Brand.Color.primaryText)
                                 .lineLimit(1)
+                            let sub = subtitle(for: node)
+                            if !sub.isEmpty {
+                                Text(sub)
+                                    .font(.caption)
+                                    .foregroundStyle(Brand.Color.secondaryText)
+                                    .lineLimit(1)
+                            }
                         }
                         Spacer()
                         if selectedTag == node.tag {
@@ -67,6 +70,24 @@ struct NodePickerView: View {
                                 .foregroundStyle(Brand.Color.neon)
                         }
                     }
+                    .padding(.vertical, 4)
+                }
+                .listRowBackground(
+                    selectedTag == node.tag
+                        ? Brand.Color.neon.opacity(0.12)
+                        : Brand.Color.surface.opacity(0.55)
+                )
+            }
+        }
+        .overlay {
+            if nodes.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 24))
+                        .foregroundStyle(Brand.Color.secondaryText)
+                    Text("没有匹配的节点")
+                        .font(Brand.Font.callout(15))
+                        .foregroundStyle(Brand.Color.primaryText)
                 }
             }
         }

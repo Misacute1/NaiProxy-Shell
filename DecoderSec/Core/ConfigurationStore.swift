@@ -167,6 +167,7 @@ final class ConfigurationStore: ObservableObject {
         let id = cfg.id
         let wasActive = (activeIDByCoreType[type] == id)
         context.delete(cfg)
+        XrayNodeSelection.clearSelection(for: id)
         save()
         reload()
         if wasActive {
