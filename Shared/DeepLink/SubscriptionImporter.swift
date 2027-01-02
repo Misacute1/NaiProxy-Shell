@@ -114,8 +114,8 @@ enum SubscriptionImporter {
         if text.hasPrefix("{"),
            let data = text.data(using: .utf8),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let name = (obj["remarks"] as? String)
-                ?? (obj["name"] as? String)
+            let name = nonEmpty(obj["remarks"] as? String)
+                ?? nonEmpty(obj["name"] as? String)
                 ?? fallbackName
             let pretty = try prettyJSON(obj)
             return Result(name: name, content: pretty, sourceURL: nil, embeddedRoutingDeepLink: nil)
@@ -134,8 +134,8 @@ enum SubscriptionImporter {
                 }
                 if let obj = item as? [String: Any],
                    obj["outbounds"] != nil || obj["inbounds"] != nil {
-                    let name = (obj["remarks"] as? String)
-                        ?? (obj["name"] as? String)
+                    let name = nonEmpty(obj["remarks"] as? String)
+                        ?? nonEmpty(obj["name"] as? String)
                         ?? fallbackName
                     let pretty = try prettyJSON(obj)
                     configs.append((name, pretty))
@@ -173,7 +173,9 @@ enum SubscriptionImporter {
         // merely contains the word cannot trigger this branch.
         let yamlKeys = ["proxies:", "proxy-groups:", "proxy-providers:",
                         "rule-providers:", "mixed-port:", "redir-port:",
-                        "tproxy-port:", "allow-lan:", "external-controller:"]
+                        "tproxy-port:", "allow-lan:", "external-controller:",
+                        "port:", "socks-port:", "mode:", "log-level:",
+                        "ipv6:", "tun:", "dns:", "rules:", "sniffer:"]
         let isYAML = text.components(separatedBy: .newlines).contains { line in
             let t = line.trimmingCharacters(in: .whitespaces)
             return yamlKeys.contains { t.hasPrefix($0) || t.hasPrefix("\"" + String($0.dropLast()) + "\":") }
@@ -198,7 +200,15 @@ enum SubscriptionImporter {
                 continue
             }
             if trimmed.contains("://") {
-                links.append(trimmed)
+                // Some bodies bullet-list links ("- vless://…") or
+                // pack several links on one space-separated line;
+                // appending the whole line made every node on it
+                // unparseable. Split into link tokens.
+                for token in trimmed.split(whereSeparator: { $0 == " " || $0 == "\t" }) {
+                    var t = String(token)
+                    while t.hasPrefix("-") || t.hasPrefix("*") { t.removeFirst() }
+                    if t.contains("://") { links.append(t) }
+                }
             }
         }
         if !links.isEmpty {
@@ -211,6 +221,14 @@ enum SubscriptionImporter {
             code: -2,
             userInfo: [NSLocalizedDescriptionKey: String(localized: "Unrecognized subscription body.")]
         )
+    }
+
+    /// Panels emit "remarks": "" — an empty name left the config
+    /// row blank and unsearchable; treat blank as absent.
+    private static func nonEmpty(_ s: String?) -> String? {
+        guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !t.isEmpty else { return nil }
+        return t
     }
 
     private static func hwidPanelError(http: HTTPURLResponse, body: Data) -> NSError? {

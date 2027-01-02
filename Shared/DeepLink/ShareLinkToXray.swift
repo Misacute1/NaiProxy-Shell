@@ -87,12 +87,14 @@ enum ShareLinkToXray {
             return try parseTrojan(url)
         case "ss":
             return try parseShadowsocks(url, raw: link)
-        case "socks", "socks5":
+        case "socks", "socks5", "socks5h":
             return try parseSocks(url)
         case "hysteria2", "hy2":
             return try parseHysteria2(url)
         case "tuic":
             return try parseTuic(url)
+        case "anytls":
+            return try parseAnyTLS(url)
         default:
             throw ShareLinkError.unsupportedScheme(scheme)
         }
@@ -146,10 +148,19 @@ enum ShareLinkToXray {
             stream["grpcSettings"] = [
                 "serviceName": q["servicename"] ?? q["path"] ?? "",
             ]
-        case "httpupgrade", "http":
+        case "httpupgrade":
             stream["httpupgradeSettings"] = [
                 "path": q["path"] ?? "/",
                 "host": q["host"] ?? host,
+            ]
+        case "http", "h2":
+            // type=http is the HTTP/2 transport (httpSettings, host
+            // array), not httpupgrade; conflating them dialed the
+            // wrong transport at CDN-fronted nodes.
+            stream["network"] = "http"
+            stream["httpSettings"] = [
+                "path": q["path"] ?? "/",
+                "host": (q["host"] ?? host).split(separator: ",").map(String.init),
             ]
         case "xhttp", "splithttp":
             stream["xhttpSettings"] = [
@@ -351,10 +362,16 @@ enum ShareLinkToXray {
             ]
         case "grpc":
             stream["grpcSettings"] = ["serviceName": q["servicename"] ?? q["path"] ?? ""]
-        case "httpupgrade", "http":
+        case "httpupgrade":
             stream["httpupgradeSettings"] = [
                 "path": q["path"] ?? "/",
                 "host": q["host"] ?? q["sni"] ?? host,
+            ]
+        case "http", "h2":
+            stream["network"] = "http"
+            stream["httpSettings"] = [
+                "path": q["path"] ?? "/",
+                "host": (q["host"] ?? q["sni"] ?? host).split(separator: ",").map(String.init),
             ]
         case "xhttp", "splithttp":
             stream["xhttpSettings"] = [
@@ -396,7 +413,7 @@ enum ShareLinkToXray {
             let decodedUser = plainUser.contains(":") ? plainUser
                 : (HappDeepLink.decodeBase64(plainUser).flatMap { String(data: $0, encoding: .utf8) } ?? plainUser)
             let parts = decodedUser.split(separator: ":", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { throw ShareLinkError.invalidURI }
+            guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { throw ShareLinkError.invalidURI }
             return shadowsocksNode(method: parts[0], password: parts[1], host: host, port: port, name: name, plugin: queryDict(url)["plugin"])
         }
         // legacy full-body base64
@@ -410,7 +427,8 @@ enum ShareLinkToXray {
             throw ShareLinkError.invalidURI
         }
         // method:pass@host:port
-        guard let at = decoded.firstIndex(of: "@") else { throw ShareLinkError.invalidURI }
+        // Password may itself contain "@": split on the last one.
+        guard let at = decoded.lastIndex(of: "@") else { throw ShareLinkError.invalidURI }
         let userinfo = String(decoded[..<at])
         let hostport = String(decoded[decoded.index(after: at)...])
         let up = userinfo.split(separator: ":", maxSplits: 1).map(String.init)
@@ -423,7 +441,7 @@ enum ShareLinkToXray {
         if legacyHost.hasPrefix("[") && legacyHost.hasSuffix("]") {
             legacyHost = String(legacyHost.dropFirst().dropLast())
         }
-        guard up.count == 2, !legacyHost.isEmpty else { throw ShareLinkError.invalidURI }
+        guard up.count == 2, !up[0].isEmpty, !up[1].isEmpty, !legacyHost.isEmpty else { throw ShareLinkError.invalidURI }
         return shadowsocksNode(method: up[0], password: up[1], host: legacyHost, port: port, name: name)
     }
 
@@ -453,11 +471,21 @@ enum ShareLinkToXray {
         guard let host = url.host, let port = validPort(url.port ?? 1080) else { throw ShareLinkError.invalidURI }
         let name = fragmentName(url) ?? host
         var users: [[String: Any]] = []
-        if let user = decodedCredential(url.user), !user.isEmpty {
-            users.append([
-                "user": user,
-                "pass": decodedCredential(url.password) ?? "",
-            ])
+        if var user = decodedCredential(url.user), !user.isEmpty {
+            var pass = decodedCredential(url.password) ?? ""
+            // v2rayN-style socks://base64(user:pass)@host: the whole
+            // credential pair is one base64 userinfo blob. Taking it
+            // as the username made auth always fail.
+            if pass.isEmpty, !user.contains(":"),
+               let data = HappDeepLink.decodeBase64(user),
+               let decoded = String(data: data, encoding: .utf8),
+               let colon = decoded.firstIndex(of: ":") {
+                user = String(decoded[..<colon])
+                pass = String(decoded[decoded.index(after: colon)...])
+            }
+            if !user.isEmpty {
+                users.append(["user": user, "pass": pass])
+            }
         }
         var server: [String: Any] = [
             "address": host,
@@ -555,6 +583,41 @@ enum ShareLinkToXray {
                 ]]
             ],
             "streamSettings": stream,
+        ]
+        return ParsedNode(name: name, outbound: outbound)
+    }
+
+    private static func parseAnyTLS(_ url: URL) throws -> ParsedNode {
+        // anytls://password@host:port?sni=…&insecure=1&alpn=h2#name
+        // Xray has no AnyTLS; carried in Xray shape and mapped by
+        // SingBoxNormalizer (use the sing-box core for these nodes).
+        // AnyTLS links were previously dropped as unsupported.
+        let password = decodedCredential(url.user) ?? ""
+        guard !password.isEmpty, let host = url.host,
+              let port = validPort(url.port ?? 443) else { throw ShareLinkError.invalidURI }
+        let q = queryDict(url)
+        let name = fragmentName(url) ?? host
+        var tls: [String: Any] = [
+            "serverName": q["sni"] ?? q["peer"] ?? host,
+            "allowInsecure": truthy(q["insecure"]) || truthy(q["allowinsecure"]) || truthy(q["allow_insecure"]),
+        ]
+        if let alpn = q["alpn"], !alpn.isEmpty {
+            tls["alpn"] = alpn.split(separator: ",").map(String.init)
+        }
+        let outbound: [String: Any] = [
+            "protocol": "anytls",
+            "settings": [
+                "servers": [[
+                    "address": host,
+                    "port": port,
+                    "password": password,
+                ]]
+            ],
+            "streamSettings": [
+                "network": "tcp",
+                "security": "tls",
+                "tlsSettings": tls,
+            ],
         ]
         return ParsedNode(name: name, outbound: outbound)
     }

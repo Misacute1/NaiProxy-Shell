@@ -141,7 +141,7 @@ extension SingBoxNormalizer {
                 }
                 applyStream(&o, stream)
                 converted.append(o); proxyTags.append(tag)
-            case "trojan", "shadowsocks", "socks", "hysteria2", "tuic":
+            case "trojan", "shadowsocks", "socks", "hysteria2", "tuic", "anytls":
                 guard let server = (settings["servers"] as? [[String: Any]])?.first else { continue }
                 var o: [String: Any] = [
                     "type": proto == "socks" ? "socks" : proto, "tag": tag,
@@ -166,7 +166,14 @@ extension SingBoxNormalizer {
                 } else {
                     o["password"] = server["password"] as? String ?? ""
                 }
-                if proto == "tuic" {
+                if proto == "anytls" {
+                    let tls = (stream["tlsSettings"] as? [String: Any]) ?? [:]
+                    var t: [String: Any] = ["enabled": true,
+                        "server_name": tls["serverName"] as? String ?? (server["address"] as? String ?? "")]
+                    if (tls["allowInsecure"] as? Bool) == true { t["insecure"] = true }
+                    if let alpn = tls["alpn"] as? [String], !alpn.isEmpty { t["alpn"] = alpn }
+                    o["tls"] = t
+                } else if proto == "tuic" {
                     o["uuid"] = server["uuid"] as? String ?? ""
                     let tls = (stream["tlsSettings"] as? [String: Any]) ?? [:]
                     var t: [String: Any] = ["enabled": true,

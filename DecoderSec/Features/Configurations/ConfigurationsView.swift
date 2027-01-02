@@ -217,17 +217,21 @@ struct ConfigurationsView: View {
             .accessibilityLabel(activeID == config.id ? "当前配置" : "设为当前配置")
             VStack(alignment: .leading) {
                 Text(config.name)
+                    .fontWeight(activeID == config.id ? .semibold : .regular)
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     // Never show the raw subscription URL (it can carry
                     // a token) in the list.
                     Text(config.sourceURL != nil ? "订阅" : String(localized: "Local"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(Brand.Color.neon)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Brand.Color.neon.opacity(0.12), in: Capsule())
                         .lineLimit(1)
                     if config.coreType != .mihomo {
                         let count = XrayNodeCatalog.nodes(from: config.content).count
-                        if count > 1 {
+                        if count >= 1 {
                             Text(String(format: String(localized: "%lld servers"), count))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
