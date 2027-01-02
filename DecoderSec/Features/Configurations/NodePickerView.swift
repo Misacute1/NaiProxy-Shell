@@ -94,7 +94,7 @@ struct NodePickerView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 24))
                         .foregroundStyle(Brand.Color.secondaryText)
-                    Text("没有匹配的节点")
+                    Text(allNodes.isEmpty ? "这个配置里没有节点" : "没有匹配的节点")
                         .font(Brand.Font.callout(15))
                         .foregroundStyle(Brand.Color.primaryText)
                 }

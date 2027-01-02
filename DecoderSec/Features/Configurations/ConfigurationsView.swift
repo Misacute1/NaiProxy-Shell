@@ -229,7 +229,7 @@ struct ConfigurationsView: View {
                     .font(.title3)
             }
             .buttonStyle(.borderless)
-            .foregroundStyle(activeID == config.id && tunnel.status.isActive ? Color.green : Color.accentColor)
+            .foregroundStyle(activeID == config.id && tunnel.status.isActive ? Brand.Color.neon : Brand.Color.neon.opacity(0.75))
             .accessibilityLabel(activeID == config.id && tunnel.status.isActive ? "断开" : "连接")
         }
         .contentShape(Rectangle())
@@ -250,6 +250,9 @@ struct ConfigurationsView: View {
     }
 
     private func activate(_ config: Configuration) {
+        // Tapping the already-active row is not a switch; it used to
+        // pop the "tunnel is running" alert anyway.
+        guard activeID != config.id else { return }
         if tunnel.status.isActive {
             blockedAlert = true
             return

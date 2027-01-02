@@ -95,6 +95,13 @@ final class TunnelManager: ObservableObject {
     }
 
     func setEnabled(_ on: Bool, configuration: Configuration?) async {
+        // Turning off never needs a configuration: deep-link /
+        // diagnostics disconnect used to bail here when the active
+        // config had been deleted, leaving the tunnel running.
+        if !on {
+            await disconnect()
+            return
+        }
         guard let configuration else {
             lastError = "No configuration is active."
             return
@@ -124,10 +131,6 @@ final class TunnelManager: ObservableObject {
                     useZashboard: true
                 )
                 try m.connection.startVPNTunnel(options: payload.asStartOptions)
-            } else {
-                pendingReconnect = false
-                coreRunning = false
-                try await disableTunnel()
             }
         } catch {
             lastError = Self.userFacingError(error)

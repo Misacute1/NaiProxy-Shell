@@ -16,6 +16,7 @@ final class DeepLinkCenter: ObservableObject {
     @Published var banner: String?
     @Published var lastError: String?
     @Published var isBusy = false
+    private var busyDepth = 0
 
     private let store = ConfigurationStore.shared
     private let tunnel = TunnelManager.shared
@@ -34,8 +35,15 @@ final class DeepLinkCenter: ObservableObject {
     }
 
     func perform(_ action: HappDeepLinkAction) async {
+        // Embedded routing re-enters perform(); a plain Bool let the
+        // inner defer clear the spinner while the outer import was
+        // still running.
+        busyDepth += 1
         isBusy = true
-        defer { isBusy = false }
+        defer {
+            busyDepth -= 1
+            if busyDepth <= 0 { busyDepth = 0; isBusy = false }
+        }
         do {
             switch action {
             case .addSubscription(let url):

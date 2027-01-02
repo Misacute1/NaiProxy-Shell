@@ -313,11 +313,14 @@ private struct DashboardTabView: View {
     }()
 
     private func bytesText(_ bytes: Int64) -> String {
-        guard tunnel.tunnelTraffic.available else { return "0 B" }
+        // Unavailable is not zero: showing "0 B/s" while disconnected
+        // or before the first sample reads as a live zero speed.
+        guard tunnel.tunnelTraffic.available else { return "—" }
         return Self.byteFormatter.string(fromByteCount: bytes)
     }
 
     private func speedText(_ speed: Int64) -> String {
-        bytesText(speed) + "/s"
+        guard tunnel.tunnelTraffic.available else { return "—" }
+        return bytesText(speed) + "/s"
     }
 }

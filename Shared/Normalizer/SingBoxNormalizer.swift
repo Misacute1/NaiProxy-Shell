@@ -274,8 +274,12 @@ extension SingBoxNormalizer {
         case "ws":
             let ws = (stream["wsSettings"] as? [String: Any]) ?? [:]
             var transport: [String: Any] = ["type": "ws", "path": ws["path"] as? String ?? "/"]
-            if let headers = ws["headers"] as? [String: Any], !headers.isEmpty {
-                transport["headers"] = headers
+            if let headers = ws["headers"] as? [String: Any] {
+                // sing-box decodes headers as [String: String]; one
+                // numeric/bool value from a subscription rejects the
+                // whole config. Keep string values only.
+                let stringHeaders = headers.compactMapValues { $0 as? String }
+                if !stringHeaders.isEmpty { transport["headers"] = stringHeaders }
             }
             o["transport"] = transport
         case "grpc":
@@ -286,8 +290,18 @@ extension SingBoxNormalizer {
             o["transport"] = ["type": "httpupgrade", "path": hu["path"] as? String ?? "/",
                               "host": hu["host"] as? String ?? ""]
         case "http", "h2":
-            let hu = (stream["httpupgradeSettings"] as? [String: Any]) ?? [:]
-            o["transport"] = ["type": "http", "path": hu["path"] as? String ?? "/"]
+            // Xray puts h2 options in httpSettings (host is an array),
+            // not httpupgradeSettings; reading the wrong key dropped
+            // the Host and broke CDN-fronted nodes.
+            let hs = (stream["httpSettings"] as? [String: Any])
+                ?? (stream["httpupgradeSettings"] as? [String: Any]) ?? [:]
+            var transport: [String: Any] = ["type": "http", "path": hs["path"] as? String ?? "/"]
+            if let hosts = hs["host"] as? [String], !hosts.isEmpty {
+                transport["host"] = hosts
+            } else if let host = hs["host"] as? String, !host.isEmpty {
+                transport["host"] = [host]
+            }
+            o["transport"] = transport
         default:
             break // tcp / xhttp unsupported by sing-box transport: plain tcp
         }

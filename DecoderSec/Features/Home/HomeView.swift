@@ -178,6 +178,7 @@ struct HomeView: View {
             }
             Text(value)
                 .font(Brand.Font.mono(12, weight: .semibold))
+                .animation(.easeOut(duration: 0.25), value: value)
                 .foregroundStyle(Brand.Color.primaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -370,6 +371,7 @@ struct HomeView: View {
                 .neonGlow(radius: 14, opacity: isToggleDisabled ? 0.12 : 0.42)
         }
         .buttonStyle(PressScaleButtonStyle())
+        .animation(.easeInOut(duration: 0.3), value: tunnel.status)
         .disabled(isToggleDisabled)
         .opacity(isToggleDisabled ? 0.45 : 1)
         .accessibilityLabel(connectTitle)

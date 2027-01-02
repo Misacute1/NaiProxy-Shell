@@ -179,7 +179,10 @@ final class PaletteStore: ObservableObject {
         let second = ranked.first { abs($0.offset - top.offset) >= 2 && abs($0.offset - top.offset) <= 10 }
         let secondary = second.map { avg($0.element) } ?? primary.lightened(0.3)
         // 强调色取平均饱和度最高的桶，按钮色跟壁纸走得更明显。
-        let vividBucket = ranked.max {
+        // A few saturated noise pixels (icon, watermark) used to win
+        // the accent outright; require a real share of the image.
+        let vividCandidates = ranked.filter { $0.element.w >= top.element.w * 0.08 }
+        let vividBucket = vividCandidates.max {
             ($0.element.satW / $0.element.w) < ($1.element.satW / $1.element.w)
         } ?? top
         return Palette(primary: primary.lightened(0.15),
