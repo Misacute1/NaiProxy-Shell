@@ -158,7 +158,10 @@ private struct DashboardTabView: View {
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(Brand.Color.neon)
                     }
-                    .padding(.top, 16)
+                    // Same status-bar clearance as Home: the
+                    // full-bleed background lets scroll content
+                    // start under the clock.
+                    .padding(.top, 64)
 
                     statusCard
                     speedCard

@@ -42,7 +42,12 @@ struct HomeView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         brandHero
-                            .padding(.top, 16)
+                            // 64, not 16: the full-bleed background
+                            // makes the scroll content start under
+                            // the status bar, so 16 put the title
+                            // on top of the clock (real-device
+                            // screenshot). 64 clears it.
+                            .padding(.top, 64)
                             .padding(.bottom, 18)
                             .opacity(heroAppeared ? 1 : 0)
                             .offset(y: heroAppeared ? 0 : 12)
@@ -280,7 +285,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("代理")
-                    .font(.system(size: 46, weight: .bold, design: .rounded))
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
                     .shadow(color: Brand.Color.neon.opacity(0.28), radius: 12, x: 0, y: 4)
                     .foregroundStyle(LinearGradient(
                         colors: [Brand.Color.primaryText, Brand.Color.neonDim],
