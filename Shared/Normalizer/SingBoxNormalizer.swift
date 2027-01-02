@@ -16,7 +16,10 @@ enum SingBoxNormalizer: JSONCoreNormalizer {
         let decoderMode = (root["decoderMode"] as? String) ?? "global"
         root.removeValue(forKey: "decoderMode")
         let converted = convertXrayOutboundsIfNeeded(&root, decoderMode: decoderMode)
-        if !converted { applyModeToNativeConfig(&root, decoderMode: decoderMode) }
+        if !converted {
+            sanitizeNativeReferences(&root)
+            applyModeToNativeConfig(&root, decoderMode: decoderMode)
+        }
         var inbounds = (root["inbounds"] as? [[String: Any]]) ?? []
         if let first = inbounds.firstIndex(where: { isTunInbound($0, typeKey: "type") }) {
             var patched = inbounds[first]
@@ -121,10 +124,20 @@ extension SingBoxNormalizer {
                     "uuid": user["id"] as? String ?? "",
                 ]
                 if proto == "vless" {
-                    if let flow = user["flow"] as? String, !flow.isEmpty { o["flow"] = flow }
+                    if let flow = user["flow"] as? String, !flow.isEmpty {
+                        // sing-box only knows xtls-rprx-vision; the
+                        // -udp443 variant is an Xray spelling.
+                        o["flow"] = flow == "xtls-rprx-vision-udp443"
+                            ? "xtls-rprx-vision" : flow
+                    }
                 } else {
                     o["alter_id"] = intVal(user["alterId"]) ?? 0
-                    o["security"] = (user["security"] as? String) ?? "auto"
+                    // Xray vmess security "zero" is sing-box "none";
+                    // unknown values reject the whole config.
+                    let sec = ((user["security"] as? String) ?? "auto").lowercased()
+                    o["security"] = ["auto", "aes-128-gcm",
+                                     "chacha20-poly1305", "none"].contains(sec)
+                        ? sec : (sec == "zero" ? "none" : "auto")
                 }
                 applyStream(&o, stream)
                 converted.append(o); proxyTags.append(tag)
@@ -261,6 +274,72 @@ extension SingBoxNormalizer {
             ]
         }
         return true
+    }
+
+    /// Native configs from panels can carry duplicate outbound
+    /// tags and references (route rules / selector members / dns
+    /// detours) to tags that do not exist; sing-box rejects the
+    /// whole config for any of those. Rename later duplicate tags
+    /// (references keep resolving to the first) and drop or repair
+    /// dangling references.
+    private static func sanitizeNativeReferences(_ root: inout [String: Any]) {
+        var outbounds = (root["outbounds"] as? [[String: Any]]) ?? []
+        var seen: Set<String> = []
+        outbounds = outbounds.map { ob in
+            var copy = ob
+            if let tag = copy["tag"] as? String, !tag.isEmpty {
+                if seen.contains(tag) {
+                    var n = 2
+                    while seen.contains("\(tag)-\(n)") { n += 1 }
+                    copy["tag"] = "\(tag)-\(n)"
+                    seen.insert("\(tag)-\(n)")
+                } else {
+                    seen.insert(tag)
+                }
+            }
+            return copy
+        }
+        // Selector/urltest members and defaults must exist.
+        outbounds = outbounds.map { ob in
+            var copy = ob
+            let type = ((copy["type"] as? String) ?? "").lowercased()
+            if type == "selector" || type == "urltest",
+               let members = copy["outbounds"] as? [String] {
+                let kept = members.filter { seen.contains($0) }
+                if !kept.isEmpty {
+                    copy["outbounds"] = kept
+                    if let def = copy["default"] as? String, !kept.contains(def) {
+                        copy["default"] = kept[0]
+                    }
+                }
+            }
+            return copy
+        }
+        root["outbounds"] = outbounds
+        if var route = root["route"] as? [String: Any] {
+            if let rules = route["rules"] as? [[String: Any]] {
+                route["rules"] = rules.filter { rule in
+                    guard let out = rule["outbound"] as? String else { return true }
+                    return seen.contains(out)
+                }
+            }
+            if let final = route["final"] as? String, !seen.contains(final) {
+                route.removeValue(forKey: "final")
+            }
+            root["route"] = route
+        }
+        if var dns = root["dns"] as? [String: Any],
+           var servers = dns["servers"] as? [[String: Any]] {
+            servers = servers.map { server in
+                var copy = server
+                if let detour = copy["detour"] as? String, !seen.contains(detour) {
+                    copy.removeValue(forKey: "detour")
+                }
+                return copy
+            }
+            dns["servers"] = servers
+            root["dns"] = dns
+        }
     }
 
     /// Native sing-box config: decoderMode was previously left in the JSON

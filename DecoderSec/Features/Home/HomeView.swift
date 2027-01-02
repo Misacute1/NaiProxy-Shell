@@ -138,6 +138,12 @@ struct HomeView: View {
                 Text(statusText)
                     .font(Brand.Font.mono(11, weight: .semibold))
                     .foregroundStyle(Brand.Color.secondaryText)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(SwiftUI.Color.white.opacity(0.38),
+                                in: Capsule())
+                    .overlay(Capsule()
+                        .stroke(Brand.Color.neon.opacity(0.35), lineWidth: 0.8))
             }
             sessionMetrics
         }
@@ -176,6 +182,10 @@ struct HomeView: View {
                 Image(systemName: icon)
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Brand.Color.neon)
+                    .frame(width: 20, height: 20)
+                    .background(Brand.Color.neon.opacity(0.14), in: Circle())
+                    .overlay(Circle()
+                        .stroke(Brand.Color.neon.opacity(0.30), lineWidth: 0.7))
                 Text(title)
                     .font(Brand.Font.mono(10))
                     .foregroundStyle(Brand.Color.secondaryText)

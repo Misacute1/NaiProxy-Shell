@@ -54,8 +54,15 @@ enum SubscriptionImporter {
         }
         // Panels / Windows editors prepend a UTF-8 BOM; it breaks
         // hasPrefix("{") / "[" checks and JSON parsing downstream.
-        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Strip BOM before trimming too: BOM + newline + "{" left a
+        // leading newline after the old order, so hasPrefix("{")
+        // failed and a valid JSON body was rejected as unrecognized.
         if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("\u{FEFF}") {
+            text.removeFirst()
+            text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
 
         if text.isEmpty, let http, let announce = panelAnnounce(http: http) {
             throw NSError(
@@ -70,6 +77,10 @@ enum SubscriptionImporter {
            let decoded = HappDeepLink.decodeBase64(text),
            let asString = String(data: decoded, encoding: .utf8) {
             text = asString.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.hasPrefix("\u{FEFF}") {
+                text.removeFirst()
+                text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
         }
 
         if looksLikeUnsupportedDummy(text) {
@@ -93,7 +104,12 @@ enum SubscriptionImporter {
         return result
     }
 
-    static func parseBody(_ text: String, fallbackName: String) throws -> Result {
+    static func parseBody(_ rawText: String, fallbackName: String) throws -> Result {
+        var text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("\u{FEFF}") {
+            text.removeFirst()
+            text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         // Full Xray / sing-box JSON object
         if text.hasPrefix("{"),
            let data = text.data(using: .utf8),
@@ -151,7 +167,18 @@ enum SubscriptionImporter {
         // YAML (mihomo) first: its lines contain "://" (proxy
         // server URLs), so link-line parsing below would shred it
         // into bogus share links and never reach the YAML branch.
-        if text.contains("proxies:") || text.contains("proxy-groups:") {
+        // Provider-only mihomo bodies have no proxies: key; they
+        // used to fall through to share-link shredding. Match
+        // top-level YAML keys at line starts so a node name that
+        // merely contains the word cannot trigger this branch.
+        let yamlKeys = ["proxies:", "proxy-groups:", "proxy-providers:",
+                        "rule-providers:", "mixed-port:", "redir-port:",
+                        "tproxy-port:", "allow-lan:", "external-controller:"]
+        let isYAML = text.components(separatedBy: .newlines).contains { line in
+            let t = line.trimmingCharacters(in: .whitespaces)
+            return yamlKeys.contains { t.hasPrefix($0) || t.hasPrefix("\"" + String($0.dropLast()) + "\":") }
+        }
+        if isYAML {
             var routing: String?
             for line in text.components(separatedBy: .newlines) {
                 let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)

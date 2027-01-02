@@ -63,29 +63,63 @@ enum XrayNormalizer: JSONCoreNormalizer {
     }
 
     private static func sanitizeOutbounds(_ outbounds: [[String: Any]]) -> [[String: Any]] {
-        outbounds.map { outbound in
+        // Duplicate outbound tags make Xray reject the whole
+        // config. Keep the first (routing references resolve to
+        // it) and rename later duplicates out of the way.
+        var seen: Set<String> = []
+        return outbounds.map { outbound in
             var copy = outbound
             copy.removeValue(forKey: "remark")
             copy.removeValue(forKey: "burstObservatory")
             copy.removeValue(forKey: "observatory")
+            if let tag = copy["tag"] as? String, !tag.isEmpty {
+                if seen.contains(tag) {
+                    var n = 2
+                    while seen.contains("\(tag)-\(n)") { n += 1 }
+                    copy["tag"] = "\(tag)-\(n)"
+                    seen.insert("\(tag)-\(n)")
+                } else {
+                    seen.insert(tag)
+                }
+            }
             return copy
         }
     }
 
+    private static func isLocalDNSAddress(_ raw: String) -> Bool {
+        var v = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        // DoH form: https://localhost/dns-query loops just the same.
+        for scheme in ["https://", "http://", "quic://", "h3://", "tcp://", "udp://"] {
+            if v.hasPrefix(scheme) { v = String(v.dropFirst(scheme.count)); break }
+        }
+        if let slash = v.firstIndex(of: "/") { v = String(v[..<slash]) }
+        if v.hasPrefix("[") {
+            if let close = v.firstIndex(of: "]") { v = String(v[v.index(after: v.startIndex)..<close]) }
+        } else if let colon = v.lastIndex(of: ":"),
+                  v[..<colon].contains(":") == false {
+            v = String(v[..<colon]) // strip :port on host / IPv4
+        }
+        return v == "localhost" || v == "::1" || v == "0.0.0.0"
+            || v.hasPrefix("127.")
+    }
+
     private static func sanitizeDNS(_ dns: Any?) -> Any? {
         guard var dnsObj = dns as? [String: Any] else { return dns }
-        guard var servers = dnsObj["servers"] as? [Any] else { return dns }
+        guard var servers = dnsObj["servers"] as? [Any] else {
+            // No servers: Xray falls back to the system resolver,
+            // which inside the tunnel points back at the tunnel.
+            dnsObj["servers"] = ["1.1.1.1", "8.8.8.8"]
+            return dnsObj
+        }
 
         servers = servers.compactMap { entry -> Any? in
             if let s = entry as? String {
-                let trimmed = s.trimmingCharacters(in: .whitespaces).lowercased()
-                if trimmed == "localhost" || trimmed == "127.0.0.1" { return nil }
+                if isLocalDNSAddress(s) { return nil }
                 return s
             }
             if let obj = entry as? [String: Any] {
                 if let address = obj["address"] as? String {
-                    let trimmed = address.trimmingCharacters(in: .whitespaces).lowercased()
-                    if trimmed == "localhost" || trimmed == "127.0.0.1" { return nil }
+                    if isLocalDNSAddress(address) { return nil }
                 }
                 return obj
             }
@@ -147,7 +181,12 @@ enum XrayNormalizer: JSONCoreNormalizer {
         }
 
         routing["rules"] = rules
-        if routing["domainStrategy"] == nil {
+        // An unknown domainStrategy (panel typo / other core's
+        // value) makes Xray reject the whole config.
+        let strategies: Set<String> = ["AsIs", "IPIfNonMatch", "IPOnDemand"]
+        if let ds = routing["domainStrategy"] as? String, strategies.contains(ds) {
+            // keep
+        } else {
             routing["domainStrategy"] = "IPIfNonMatch"
         }
         return routing
